@@ -86,16 +86,25 @@ _MARKERS = {
     "en": {"the", "is", "and", "i", "you", "we", "it", "to", "of", "a", "in", "that",
            "this", "are", "was", "for", "on", "with", "as", "be", "have", "will"},
     "de": {"ich", "wir", "und", "ist", "der", "die", "das", "nicht", "ein", "eine",
-           "uhr", "treffen", "uns", "mit", "den", "von", "zu", "später", "heute"},
+           "uhr", "treffen", "uns", "mit", "den", "von", "zu", "später", "heute",
+           "vier", "sechs", "sieben"},
     "es": {"necesito", "comprar", "por", "favor", "gracias", "los", "las", "una",
-           "tengo", "gatos", "perros", "hola", "buenos", "días"},
+           "tengo", "gatos", "perros", "hola", "buenos", "días", "cuatro",
+           "siete", "quince", "leche"},
     "fr": {"les", "des", "une", "est", "je", "nous", "vous", "avec", "pour",
-           "aujourd'hui", "merci", "chats", "chiens"},
+           "aujourd'hui", "merci", "chats", "chiens", "quatre", "sept", "cinq"},
     "pt": {"eu", "tenho", "gatos", "cachorros", "obrigado", "obrigada", "por",
-           "favor", "também", "depois", "merja", "fazer", "quero", "comprar"},
+           "favor", "também", "depois", "merja", "fazer", "quero", "comprar",
+           "desses", "leite", "quatro", "seis", "sete"},
     "it": {"comprare", "latte", "pane", "uova", "per", "favore", "grazie", "sono"},
     "nl": {"ik", "wij", "de", "het", "een", "niet", "van", "met", "graag"},
 }
+
+
+def detect_language(text: str) -> str | None:
+    """Detected language code, or None when undetectable (counts as English
+    for cleanup; localized numbers may still resolve it by number words)."""
+    return _detect_language(text)
 
 
 def _detect_language(text: str) -> str | None:

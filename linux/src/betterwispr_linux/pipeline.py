@@ -9,9 +9,11 @@
 4. Full vocabulary replacements last, so they restore names other steps
    may have lowercased.
 
-Between voice commands and final vocabulary, an English spoken email
-request ("write an email to Sam saying …") is laid out as greeting, body
-and sign-off, as upstream does on its Light path.
+Localized spoken numbers (Portuguese, Spanish, French, German, Italian,
+Russian, Polish) are rewritten as digits right after voice commands when
+digits are on, as upstream does. Between that and final vocabulary, an
+English spoken email request ("write an email to Sam saying …") is laid
+out as greeting, body and sign-off, as upstream does on its Light path.
 
 The LLM "medium" cleanup step upstream is not in the Linux v1
 pipeline. Raw and final text stay distinct in the result.
@@ -21,7 +23,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from . import cleaner, commands, email, vocabulary
+from . import cleaner, commands, email, localized_numbers, vocabulary
 
 
 @dataclass(frozen=True)
@@ -48,6 +50,8 @@ def prepare(
         if (not code or code == "auto" or code.startswith("en"))
         else heard
     )
+    if digits:
+        spoken = localized_numbers.apply(spoken, language)
     if email_layout and cleaner.is_english(spoken, language):
         composed = email.compose(spoken)
         if composed is not None:
