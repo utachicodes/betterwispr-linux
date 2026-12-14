@@ -62,6 +62,33 @@ def _reject_constant(value: str):
     raise ValueError(f"invalid JSON constant {value}")
 
 
+def _depth_exceeds(line: str, limit: int = 200) -> bool:
+    """Bracket depth ignoring strings. json's own recursion limit varies
+    by Python version (some parse thousands of nest levels fine); the
+    protocol answer for pathological nesting is always a parse error."""
+    depth = 0
+    in_string = False
+    escaped = False
+    for ch in line:
+        if in_string:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == '"':
+                in_string = False
+            continue
+        if ch == '"':
+            in_string = True
+        elif ch in "[{":
+            depth += 1
+            if depth > limit:
+                return True
+        elif ch in "]}":
+            depth -= 1
+    return False
+
+
 def _fold(text: str) -> str:
     decomposed = unicodedata.normalize("NFD", text.casefold())
     return "".join(ch for ch in decomposed if not unicodedata.category(ch).startswith("M"))
@@ -254,6 +281,8 @@ class MCPServer:
     def reply(self, line: str) -> str | None:
         if not line.strip():
             return None
+        if _depth_exceeds(line):
+            return self._encode(None, error=_RPCError(-32700, "Parse error"))
         try:
             message = json.loads(line, parse_constant=_reject_constant)
         except (ValueError, RecursionError):
