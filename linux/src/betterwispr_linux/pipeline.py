@@ -1,15 +1,15 @@
-"""The dictation post-processing pipeline, in the macOS app's fixed order
+"""The dictation post-processing pipeline, in upstream's fixed order
 (AppModel.swift, transcript preparation):
 
 1. Light cleanup (TranscriptCleaner), unless cleanup is "none" (trim only).
 2. Vocabulary entries written as a spoken command ("Coma" -> "comma").
 3. Voice commands and spoken numbers as digits, for automatic or English
-   language (matching the macOS condition). Localized (non-English) spoken
+   language (matching the upstream condition). Localized (non-English) spoken
    numbers are not ported yet; see docs/linux-port.md.
 4. Full vocabulary replacements last, so they restore names other steps
    may have lowercased.
 
-The LLM "medium" cleanup step of the macOS app is not in the Linux v1
+The LLM "medium" cleanup step upstream is not in the Linux v1
 pipeline. Raw and final text stay distinct in the result.
 """
 

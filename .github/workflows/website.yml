@@ -1,0 +1,35 @@
+name: Website
+
+on:
+  push:
+    paths:
+      - "betterwispr-frontend/**"
+      - "docs/assets/**"
+      - ".github/workflows/website.yml"
+  pull_request:
+    paths:
+      - "betterwispr-frontend/**"
+      - "docs/assets/**"
+      - ".github/workflows/website.yml"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: betterwispr-frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Enable pnpm (pinned by packageManager)
+        run: corepack enable
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Typecheck
+        run: pnpm --filter web run check-types
+      - name: Build and verify the static site
+        run: |
+          pnpm --filter web run build
+          pnpm --filter web test

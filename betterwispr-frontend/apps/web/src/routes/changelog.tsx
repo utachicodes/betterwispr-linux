@@ -7,7 +7,7 @@ export const Route = createFileRoute("/changelog")({
   head: () =>
     pageHead(
       "Changelog | BetterWispr",
-      "Updates and release notes for BetterWispr, the local dictation app for Mac.",
+      "Updates and release notes for BetterWispr for Linux, the local dictation app.",
       "/changelog",
     ),
   component: () => (

@@ -37,12 +37,12 @@ Keep BetterShot-specific screenshot behavior out of this app.
 ## Linux (this fork)
 
 `linux/` holds the Linux build: a standard-library-only Python daemon and
-CLI. The macOS app above is unchanged. Ported test-for-test from
+CLI. Ported test-for-test from
 `BetterWisprCore`: `TranscriptCleaner`, `SpokenNumbers`, `VoiceCommands`,
 `VocabularyProcessor` and the AppModel pipeline order (Light path). See
 `docs/linux-port.md` for the full mapping and what is not ported.
 
-- Same invariants as macOS, enforced in `linux/src/betterwispr_linux/`:
+- Same invariants as upstream, enforced in `linux/src/betterwispr_linux/`:
   local engine by default; API engine only when explicitly selected, never
   as a fallback; models download only via `download-model`; API keys come
   from the env var named in settings, never stored; a cancelled session

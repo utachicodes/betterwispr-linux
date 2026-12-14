@@ -1,4 +1,4 @@
-/** The BetterWispr "w" tile, traced from BrandGlyph in the macOS app. */
+/** The BetterWispr "w" tile, traced from the upstream app's BrandGlyph. */
 export default function BrandMark({ className }: { className?: string }) {
   return (
     <svg viewBox="0 0 100 100" className={className} aria-hidden>

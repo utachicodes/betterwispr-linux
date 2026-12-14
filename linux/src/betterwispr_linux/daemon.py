@@ -2,7 +2,7 @@
 
 The daemon owns at most one session at a time. Every start increments a
 generation counter; a result whose generation was cancelled is dropped,
-never delivered (the macOS rule: never paste a stale session result).
+never delivered (the upstream rule: never paste a stale session result).
 
 Control protocol (one JSON object per line over a Unix socket in
 $XDG_RUNTIME_DIR/betterwispr-linux/daemon.sock):

@@ -1,4 +1,4 @@
-"""Command line. Mirrors the macOS BetterWisprCLI surface where it maps:
+"""Command line. Mirrors the upstream CLI surface where it maps:
 list-models, download-model (explicit only), transcribe-file.
 Linux adds the session commands a desktop shortcut needs: serve, toggle,
 cancel, status, plus doctor, history, config and setup.

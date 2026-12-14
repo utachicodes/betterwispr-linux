@@ -15,9 +15,9 @@ import "../index.css";
 
 export interface RouterAppContext {}
 
-const TITLE = "BetterWispr: local dictation for macOS";
+const TITLE = "BetterWispr for Linux: local dictation";
 const DESCRIPTION =
-  "Hold a shortcut, speak, and BetterWispr types into the app you were using. Speech stays on your Mac. Free and open source.";
+  "Press a shortcut, speak, press again, and BetterWispr delivers clean text to the app you were using. Speech stays on your machine. Free and open source.";
 
 export const Route = createRootRouteWithContext<RouterAppContext>()({
   component: RootComponent,
@@ -38,7 +38,7 @@ export const Route = createRootRouteWithContext<RouterAppContext>()({
       {
         property: "og:image:alt",
         content:
-          "BetterWispr. Speak it messy. Send it clean. Open source dictation for Mac, with speech that stays on your Mac.",
+          "BetterWispr for Linux. Speak it messy. Send it clean. Open source dictation, with speech that stays on your machine.",
       },
       {
         name: "twitter:image",
