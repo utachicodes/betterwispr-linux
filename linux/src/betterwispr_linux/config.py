@@ -84,6 +84,7 @@ class Settings:
     paste_mode: str = "auto"  # auto | clipboard | type
     keeps_copy: bool = True  # leave the transcript on the clipboard after pasting
     save_history: bool = True
+    mcp_server: bool = False  # connected apps may read saved meetings (off by default)
     history_retention: str = "forever"  # forever | latest100 | threeDays | twoWeeks | threeMonths
     record_device: str = "default"
     hotkey_key: str = "KEY_RIGHTALT"
@@ -131,9 +132,9 @@ def load_settings(path: Path | None = None) -> Settings:
                 if kind in (bool, "bool"):
                     if isinstance(value, bool):
                         setattr(settings, key, value)
-                    elif isinstance(value, str) and value.lower() in ("true", "false"):
-                        setattr(settings, key, value.lower() == "true")
-                    # junk-typed bools are ignored, keeping the safe default
+                    # junk-typed bools (incl. the string "true") are ignored,
+                    # keeping the safe default — a hand-edited setting must
+                    # never open a gate it could not open through the CLI
                 elif kind in (str, "str") and isinstance(value, str):
                     setattr(settings, key, value)
     return settings
