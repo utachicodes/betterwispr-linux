@@ -27,6 +27,7 @@ This repository is a fork of the upstream BetterWispr project, extended with a L
 - **Clipboard-first delivery**: text reaches your clipboard first, with synthetic Ctrl+V only where your session allows it. Focus is never stolen.
 - **History you control**: raw and final text saved locally with strict file permissions, one command to clear.
 - **Bring your own endpoint**: any OpenAI-compatible transcription endpoint you configure, with the key read from an environment variable. Never a fallback.
+- **Connected apps (MCP)**: MCP clients such as Claude and Cursor can read saved meetings (list/get/search, read-only) over stdio with `betterwispr-linux mcp`. Off by default until `config set mcp_server=true`. Meeting files are upstream-format compatible; recording meetings on Linux is not ported yet.
 
 ## Getting started
 

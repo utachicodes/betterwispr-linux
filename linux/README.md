@@ -90,6 +90,11 @@ light cleanup, spoken numbers as digits, history on (retention:
 `~/.config/betterwispr-linux/vocabulary.json` as
 `[{"phrase": "better whisper", "replacement": "BetterWispr"}]`.
 
+Saved meetings can be read by MCP clients (Claude, Cursor) with
+`betterwispr-linux mcp`, only after `config set mcp_server=true`. It is
+read-only and serves the meetings folder; recording meetings is not
+ported yet.
+
 API keys are never stored in settings. If you set `engine=api`, the key is
 read from the environment variable named by `api_key_env`
 (default `OPENAI_API_KEY`).

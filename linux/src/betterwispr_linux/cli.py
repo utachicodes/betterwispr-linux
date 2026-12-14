@@ -44,6 +44,7 @@ Commands:
   cancel                     Discard the current recording
   status                     Show daemon state
   history [--limit N]        Print saved dictations (--clear deletes them)
+  mcp                        Serve saved meetings over MCP on stdio (read-only)
   config show                Print settings
   config set KEY=VALUE ...   Change settings (api keys are never stored here)
   setup                      Write the systemd user unit and .desktop entries
@@ -460,6 +461,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--hotkey", choices=("toggle", "hold"), default="toggle",
                    help="toggle: desktop shortcut runs `toggle`. hold: evdev key (needs input group)")
     sub.add_parser("toggle", help="start, or stop and deliver. Bind a desktop shortcut to this")
+    sub.add_parser("mcp", help="serve saved meetings over MCP (stdio); needs config set mcp_server=true")
     sub.add_parser("cancel", help="discard the current recording")
     sub.add_parser("status", help="show daemon state")
 
@@ -519,6 +521,11 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_toggle(settings, args.command)
     if args.command == "history":
         return _cmd_history(args)
+    if args.command == "mcp":
+        from .mcp import MCPServer
+
+        MCPServer().serve_stdio()
+        return 0
     if args.command == "config":
         return _cmd_config(args, settings)
     if args.command == "setup":
