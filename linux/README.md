@@ -120,10 +120,14 @@ before enabling it.
   `download-model` command. Loading an installed model never touches the
   network.
 - Recordings are temporary files (folder 0700) and are deleted after each
-  dictation, success, failure or cancel.
+  dictation. If transcription fails, the recording is instead kept in a
+  private folder (0700/0600, at most 20 files, 7 days and 1 GB, oldest
+  first) while history is on, so `betterwispr-linux retry` can transcribe
+  it later with the engine selected then. Cancelled dictations are not kept.
 - History is local JSONL on your disk. Turn it off with
-  `config set save_history=false`; turning it off and clearing are yours to
-  run (`history --clear`).
+  `config set save_history=false` (kept failed recordings are deleted at
+  the same moment), or clear both with `history --clear`. Retention limits
+  are also swept when the daemon starts and when you run `retry`.
 
 ## Develop
 

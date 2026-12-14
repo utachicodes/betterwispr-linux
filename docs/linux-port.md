@@ -35,6 +35,7 @@ test for test.
 | Carbon global shortcut (hold/toggle) | Desktop shortcut → `betterwispr-linux toggle`; optional evdev hold (`serve --hotkey hold`) | Toggle is the portable path. Hold needs the `input` group. |
 | `Audio/AudioRecorder.swift` (AVFoundation) | `audio.py` probe chain: parecord → pw-record → arecord → ffmpeg, 16 kHz mono s16 WAV | Replacement. Stop sends SIGINT, then SIGTERM, then SIGKILL. |
 | `Persistence/` stores (0700/0600, never overwrite unreadable) | `config.py` + `history.py` (XDG dirs) | Same permissions discipline. History is JSONL; raw and final kept distinct. |
+| `Persistence/FailedDictationStore.swift` | `failed.py` + CLI `retry` | Ported: 20 files / 7 days / 1 GB, oldest first, just-failed spared, folder-confined deletes. No backup-exclusion flag or clock-trust rule (documented in module). Kept only while history is on; retry uses the currently selected engine. |
 | App lifecycle, capsule, dashboard (SwiftUI) | CLI + daemon socket in `$XDG_RUNTIME_DIR` | No GUI in v1. `setup` writes a systemd user service and `.desktop` entries. |
 
 ## Not ported in v1 (roadmap, no fake claims)

@@ -16,6 +16,7 @@ import time
 from pathlib import Path
 
 from . import audio, daemon, history, hotkey, output, pipeline, providers
+from .failed import FailedDictationStore, enforce_retention
 from .config import (
     Settings,
     config_dir,
@@ -37,6 +38,7 @@ Commands:
   download-model NAME        Download a model into the data dir (the only download)
   transcribe-file PATH       Transcribe an audio file and print the cleaned text
   dictate-once               Record until Enter, then transcribe and deliver
+  retry [PATH]               Transcribe the newest kept failed dictation
   serve [--hotkey hold]      Run the daemon (systemd user service or autostart)
   toggle                     Start dictation, or stop and deliver. Bind this to a shortcut
   cancel                     Discard the current recording
@@ -179,6 +181,7 @@ def _cmd_transcribe_file(args, settings: Settings) -> int:
 
 
 def _cmd_dictate_once(settings: Settings) -> int:
+    enforce_retention(settings.save_history)
     manager = daemon.DictationManager(settings, entries=load_vocabulary())
     try:
         started = manager.start()
@@ -240,6 +243,7 @@ def _cmd_toggle(settings: Settings, cmd: str) -> int:
 
 
 def _cmd_serve(args, settings: Settings) -> int:
+    enforce_retention(settings.save_history)
     manager = daemon.DictationManager(settings, entries=load_vocabulary())
     if args.hotkey == "hold":
         def on_press() -> None:
@@ -265,12 +269,62 @@ def _cmd_serve(args, settings: Settings) -> int:
     return 0
 
 
+def _cmd_retry(args, settings: Settings) -> int:
+    store = FailedDictationStore()
+    # Retention is enforced now, not only at the next keep: aged-out or
+    # history-off recordings are swept before anything is picked.
+    enforce_retention(settings.save_history)
+    if args.path:
+        target = Path(args.path).expanduser()
+    else:
+        items = store.list()
+        target = items[0].url if items else None
+    if target is None or not target.is_file():
+        return _fail(
+            "No kept failed dictation to retry. Failed recordings are kept "
+            "only while history is on."
+        )
+    entries = load_vocabulary()
+    try:
+        provider = providers.make_provider(settings)
+        provider.prepare()
+        raw = provider.transcribe(
+            target, settings.engine_language(), hints(entries))
+    except (SpeechError, OSError, RuntimeError) as exc:
+        return _fail(str(exc))
+    prepared = pipeline.prepare(
+        raw, language=settings.engine_language(), entries=entries,
+        cleanup=settings.cleanup, digits=settings.digits,
+        email_layout=settings.email_layout)
+    if not prepared.text.strip():
+        return _fail("Nothing was transcribed. The kept recording stays for another try.")
+    try:
+        outcome = output.deliver(
+            prepared.text, paste_mode=settings.paste_mode,
+            keeps_copy=settings.keeps_copy)
+    except (output.OutputError, OSError, RuntimeError) as exc:
+        return _fail(str(exc))
+    if settings.save_history:
+        try:
+            history.append_entry(history.now_entry(
+                prepared.raw, prepared.text, settings.engine,
+                settings.engine_language(), prepared.vocabulary_fixes))
+        except OSError as exc:
+            print(f"BetterWispr: delivered, but history could not be saved: {exc}",
+                  file=sys.stderr)
+    store.remove(target)  # no-op unless the file lives in the store
+    print(prepared.text)
+    print(f"Delivered: {outcome.value}.", file=sys.stderr)
+    return 0
+
+
 def _cmd_history(args) -> int:
     if args.clear:
         if not history.clear():
             print("BetterWispr: could not clear history (see the history file).",
                   file=sys.stderr)
             return 1
+        FailedDictationStore().remove_all()
         print("History cleared.")
         return 0
     entries = history.load_entries(limit=args.limit)
@@ -299,6 +353,11 @@ def _cmd_config(args, settings: Settings) -> int:
         if errors:
             return _fail("; ".join(errors))
         save_settings(settings)
+        if any(item.partition("=")[0] == "save_history"
+               and item.partition("=")[2].lower() == "false"
+               for item in args.pairs):
+            # Turning history off deletes kept failed recordings too.
+            FailedDictationStore().remove_all()
         print(f"Saved {settings_path()}")
         return 0
     import json
@@ -379,6 +438,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--raw", action="store_true", help="print the raw transcript")
 
     sub.add_parser("dictate-once", help="record in this terminal until Enter")
+    p = sub.add_parser("retry", help="transcribe the newest kept failed dictation, or PATH")
+    p.add_argument("path", nargs="?")
     p = sub.add_parser("serve", help="run the dictation daemon")
     p.add_argument("--hotkey", choices=("toggle", "hold"), default="toggle",
                    help="toggle: desktop shortcut runs `toggle`. hold: evdev key (needs input group)")
@@ -434,6 +495,8 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_transcribe_file(args, settings)
     if args.command == "dictate-once":
         return _cmd_dictate_once(settings)
+    if args.command == "retry":
+        return _cmd_retry(args, settings)
     if args.command == "serve":
         return _cmd_serve(args, settings)
     if args.command in ("toggle", "cancel", "status"):
