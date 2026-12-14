@@ -15,7 +15,8 @@ import sys
 import time
 from pathlib import Path
 
-from . import audio, daemon, history, hotkey, output, pipeline, providers
+from . import audio, cleaner, daemon, history, hotkey, meeting_capture, output, pipeline, providers
+from .meetings import Meeting, MeetingSegment, MeetingStore
 from .failed import FailedDictationStore, enforce_retention
 from .config import (
     Settings,
@@ -28,7 +29,7 @@ from .config import (
     state_dir,
 )
 from .providers import MODEL_CATALOG, SpeechError
-from .vocabulary import hints
+from .vocabulary import VocabularyEntry, apply as vocabulary_apply, hints
 
 USAGE = """BetterWispr for Linux: local dictation, hold nothing, toggle a shortcut.
 
@@ -45,6 +46,7 @@ Commands:
   status                     Show daemon state
   history [--limit N]        Print saved dictations (--clear deletes them)
   mcp                        Serve saved meetings over MCP on stdio (read-only)
+  meeting [--title T] [--system-audio]  Record a meeting, transcribe it, save it
   config show                Print settings
   config set KEY=VALUE ...   Change settings (api keys are never stored here)
   setup                      Write the systemd user unit and .desktop entries
@@ -280,6 +282,153 @@ def _cmd_serve(args, settings: Settings) -> int:
     return 0
 
 
+def _cmd_meeting(args, settings: Settings, recorder_factory=None, input_fn=input) -> int:
+    """Record mic (and optionally other apps' audio), chunk it with the
+    upstream policy, transcribe chunks in start order, save one Meeting.
+    Transcription happens after recording stops (no live chunks yet)."""
+    import tempfile as _tempfile
+    import time as _time
+
+    if recorder_factory is None:
+        def recorder_factory(device, directory):
+            return audio.Recorder(directory, device=device)
+
+    errors = settings.validate()
+    if errors:
+        return _fail("; ".join(errors))
+    # Preflight the engine BEFORE recording: a missing model must be
+    # reported now, not after a long meeting's audio is discarded.
+    try:
+        provider = providers.make_provider(settings)
+        provider.prepare()
+    except (SpeechError, OSError, RuntimeError) as exc:
+        return _fail(str(exc))
+    started_at = _time.time()
+    workdir = Path(_tempfile.mkdtemp(prefix="betterwispr-meeting-"))
+    recorders = []
+    try:
+        mic_dir = workdir / "mic"
+        mic = recorder_factory(settings.record_device, mic_dir)
+        try:
+            mic.start()
+        except Exception as exc:
+            return _fail(f"Could not start recording: {exc}")
+        recorders.append(("me", mic))
+        system_audio_note = None
+        if args.system_audio:
+            tool = getattr(mic, "tool", "") or audio.pick_recorder()
+            if tool != "parecord":
+                system_audio_note = (
+                    "system audio needs parecord (PulseAudio/PipeWire-pulse); "
+                    "recording microphone only"
+                )
+            else:
+                try:
+                    mon_dir = workdir / "monitor"
+                    monitor = recorder_factory("@DEFAULT_MONITOR@", mon_dir)
+                    monitor.start()
+                    recorders.append(("them", monitor))
+                except Exception as exc:
+                    system_audio_note = (
+                        f"system audio unavailable ({exc}); microphone only"
+                    )
+        print("Recording meeting. Press Enter to stop, Ctrl-C to cancel.", file=sys.stderr)
+        if system_audio_note:
+            print(f"BetterWispr: {system_audio_note}", file=sys.stderr)
+        try:
+            input_fn()
+        except KeyboardInterrupt:
+            for _speaker, recorder in recorders:
+                try:
+                    recorder.discard()
+                except Exception:
+                    pass
+            print("Cancelled. Nothing was saved.", file=sys.stderr)
+            return 130
+        except EOFError:
+            pass
+
+        chunks = []
+        for speaker, recorder in recorders:
+            try:
+                wav_path = recorder.stop()
+            except (audio.RecorderError, OSError, RuntimeError) as exc:
+                if speaker == "them":
+                    print(f"BetterWispr: system audio stopped early ({exc}); "
+                          "keeping microphone only.", file=sys.stderr)
+                    continue
+                return _fail(str(exc))
+            try:
+                chunks += meeting_capture.chunk_wav(
+                    wav_path, speaker, workdir / "chunks",
+                    threshold=settings.silence_threshold)
+            except meeting_capture.MeetingCaptureError as exc:
+                if speaker == "them":
+                    print(f"BetterWispr: system audio unreadable ({exc}); "
+                          "keeping microphone only.", file=sys.stderr)
+                    continue
+                return _fail(str(exc))
+        for _speaker, recorder in recorders:
+            recorder.discard()
+        if not chunks:
+            return _fail("Nothing was recorded.")
+
+        entries = load_vocabulary()
+        meeting = Meeting(
+            model_name=settings.engine, language=settings.engine_language() or "auto",
+            title=args.title or "", created_at=started_at, duration=0.0)
+        silent_skipped = 0
+        for chunk in sorted(chunks, key=lambda c: c.start):
+            if not chunk.has_speech:
+                silent_skipped += 1
+                continue
+            try:
+                raw = provider.transcribe(
+                    chunk.url, settings.engine_language(), hints(entries))
+            except (SpeechError, OSError, RuntimeError, ValueError) as exc:
+                print(f"BetterWispr: skipped chunk at {chunk.start:.0f}s: {exc}",
+                      file=sys.stderr)
+                continue
+            text = vocabulary_apply(entries, cleaner.clean(raw, settings.engine_language()))
+            if text:
+                meeting.insert(MeetingSegment(
+                    speaker=chunk.speaker, start=chunk.start,
+                    duration=chunk.duration, text=text, raw_text=raw))
+        if silent_skipped:
+            print(f"BetterWispr: skipped {silent_skipped} chunk(s) with no "
+                  "detected speech.", file=sys.stderr)
+        meeting.duration = max(
+            (s.start + s.duration for s in meeting.segments), default=0.0)
+        if not meeting.segments:
+            return _fail("Nothing was transcribed; no meeting saved.")
+        try:
+            url = MeetingStore().save(meeting)
+        except OSError as exc:
+            return _fail(f"Could not save the meeting: {exc}")
+        print(f"Saved meeting {meeting.id} to {url}", file=sys.stderr)
+        print(meeting.markdown)
+        return 0
+    except KeyboardInterrupt:
+        for _speaker, recorder in recorders:
+            try:
+                recorder.discard()
+            except Exception:
+                pass
+        print("Cancelled. Nothing was saved.", file=sys.stderr)
+        return 130
+    finally:
+        # Never leave a recorder process running into a deleted directory
+        # (e.g. an early return after the monitor recorder started).
+        for _speaker, recorder in recorders:
+            try:
+                recorder.discard()
+            except Exception:
+                pass
+        import shutil as _shutil
+
+        _shutil.rmtree(workdir, ignore_errors=True)
+
+
 def _cmd_retry(args, settings: Settings) -> int:
     store = FailedDictationStore()
     # Retention is enforced now, not only at the next keep: aged-out or
@@ -362,6 +511,11 @@ def _cmd_config(args, settings: Settings) -> int:
                 if value.lower() not in ("true", "false"):
                     return _fail(f"{key} must be true or false")
                 setattr(settings, key, value.lower() == "true")
+            elif fields[key] in (float, "float"):
+                try:
+                    setattr(settings, key, float(value))
+                except ValueError:
+                    return _fail(f"{key} must be a number")
             else:
                 setattr(settings, key, value)
         errors = settings.validate()
@@ -462,6 +616,10 @@ def build_parser() -> argparse.ArgumentParser:
                    help="toggle: desktop shortcut runs `toggle`. hold: evdev key (needs input group)")
     sub.add_parser("toggle", help="start, or stop and deliver. Bind a desktop shortcut to this")
     sub.add_parser("mcp", help="serve saved meetings over MCP (stdio); needs config set mcp_server=true")
+    p = sub.add_parser("meeting", help="record a meeting, transcribe it, and save it")
+    p.add_argument("--title", default="")
+    p.add_argument("--system-audio", action="store_true",
+                   help="also record other apps' audio (parecord monitor source)")
     sub.add_parser("cancel", help="discard the current recording")
     sub.add_parser("status", help="show daemon state")
 
@@ -521,6 +679,8 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_toggle(settings, args.command)
     if args.command == "history":
         return _cmd_history(args)
+    if args.command == "meeting":
+        return _cmd_meeting(args, settings)
     if args.command == "mcp":
         from .mcp import MCPServer
 

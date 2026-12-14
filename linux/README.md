@@ -86,14 +86,21 @@ press Enter. Files: `betterwispr-linux transcribe-file recording.wav`
 them. File: `~/.config/betterwispr-linux/settings.json` (XDG). Defaults:
 on-device `whisper-cpp`, multilingual `base` model, automatic language,
 light cleanup, spoken numbers as digits, history on (retention:
-`forever`, `latest100`, `threeDays`, `twoWeeks` or `threeMonths`). Vocabulary goes in
+`forever`, `latest100`, `threeDays`, `twoWeeks` or `threeMonths`), meeting
+silence threshold `0.002`. Vocabulary goes in
 `~/.config/betterwispr-linux/vocabulary.json` as
 `[{"phrase": "better whisper", "replacement": "BetterWispr"}]`.
 
-Saved meetings can be read by MCP clients (Claude, Cursor) with
+Meetings: `betterwispr-linux meeting --title Standup` records until you
+press Enter (Ctrl-C cancels and saves nothing), then chunks, transcribes
+and saves the meeting. `--system-audio` also captures other apps' audio
+through the PulseAudio/PipeWire monitor source (`parecord` only) as
+"Them"; without it you get microphone-only meetings. Transcription is
+post-hoc (no live chunks), and there is no speaker separation or summary
+yet. Saved meetings can be read by MCP clients (Claude, Cursor) with
 `betterwispr-linux mcp`, only after `config set mcp_server=true`. It is
-read-only and serves the meetings folder; recording meetings is not
-ported yet.
+read-only and serves the meetings folder (recorded with the `meeting`
+command above, or copied from an upstream-format folder).
 
 API keys are never stored in settings. If you set `engine=api`, the key is
 read from the environment variable named by `api_key_env`
