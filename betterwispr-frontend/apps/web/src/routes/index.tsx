@@ -10,7 +10,7 @@ export const Route = createFileRoute("/")({
   head: () =>
     pageHead(
       "BetterWispr for Linux: local dictation",
-      "Press a shortcut, speak, and BetterWispr for Linux types clean text into any app. On-device whisper.cpp speech models, the same cleanup and vocabulary rules as upstream, clipboard-first delivery. Free and open source, with no account required.",
+      "Press a shortcut, speak, and BetterWispr for Linux delivers clean text clipboard-first, pasted into the app you were typing in where your session allows it. On-device whisper.cpp speech models, the same cleanup and vocabulary rules as upstream. Free and open source, with no account required.",
       "/",
     ),
 });
@@ -135,11 +135,11 @@ function HomeComponent() {
             >
               <span className="text-zinc-500">{`$ linux/scripts/install.sh`}</span>
               {"\n"}
+              <span className="text-zinc-500">{`$ betterwispr-linux download-model base`}</span>
+              {"\n"}
               <span className="text-zinc-500">{`$ betterwispr-linux doctor`}</span>
               {"\n"}
               <span className="text-emerald-400">ready.</span>
-              {"\n"}
-              <span className="text-zinc-500">{`$ betterwispr-linux download-model base`}</span>
               {"\n"}
               <span className="text-zinc-500">{`# bind a shortcut to: betterwispr-linux toggle`}</span>
               {"\n"}
@@ -166,7 +166,7 @@ function HomeComponent() {
           id="features"
           className="mx-auto max-w-[680px] text-center text-3xl tracking-tight text-zinc-900"
         >
-          Speak in any app. BetterWispr handles the rest.
+          Speak in any app. Clipboard first, paste where allowed.
         </h2>
         <div className="mt-12 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {FEATURES.map(([title, body]) => (
@@ -251,7 +251,7 @@ function HomeComponent() {
           </div>
           <pre className="overflow-x-auto rounded-xl bg-zinc-950 p-5 font-mono text-sm leading-relaxed text-zinc-100">
             <span className="text-zinc-500">{`# from a checkout of the fork`}</span>
-            {"\nlinux/scripts/install.sh\nbetterwispr-linux doctor\nbetterwispr-linux download-model base\nbetterwispr-linux setup\n"}
+            {"\nlinux/scripts/install.sh\nbetterwispr-linux download-model base\nbetterwispr-linux doctor\nbetterwispr-linux setup\n"}
             <span className="text-zinc-500">
               {"# then bind a desktop shortcut to:"}
             </span>

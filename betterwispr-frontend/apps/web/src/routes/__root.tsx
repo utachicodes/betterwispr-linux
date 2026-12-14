@@ -17,7 +17,7 @@ export interface RouterAppContext {}
 
 const TITLE = "BetterWispr for Linux: local dictation";
 const DESCRIPTION =
-  "Press a shortcut, speak, press again, and BetterWispr delivers clean text to the app you were using. Speech stays on your machine. Free and open source.";
+  "Press a shortcut, speak, press again, and BetterWispr delivers clean text clipboard-first, pasted where your session allows it. Speech stays on your machine. Free and open source.";
 
 export const Route = createRootRouteWithContext<RouterAppContext>()({
   component: RootComponent,

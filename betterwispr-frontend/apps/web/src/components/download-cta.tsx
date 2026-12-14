@@ -4,8 +4,8 @@ import { ArrowUpRightIcon, TerminalIcon } from "@phosphor-icons/react";
 import { FORK_GITHUB_URL, LINUX_README_URL } from "@/lib/links";
 
 const INSTALL_COMMANDS = `linux/scripts/install.sh
-betterwispr-linux doctor
 betterwispr-linux download-model base
+betterwispr-linux doctor
 betterwispr-linux setup`;
 
 export default function DownloadCTA({

@@ -33,8 +33,8 @@ You need Python 3.9+, one recorder (`parecord`, `pw-record`, `arecord` or `ffmpe
 
 ```sh
 linux/scripts/install.sh
-betterwispr-linux doctor                  # checks tools, engine and permissions
 betterwispr-linux download-model base     # the one explicit model download (~142 MB)
+betterwispr-linux doctor                  # checks tools, engine and permissions
 betterwispr-linux setup                   # systemd user service + .desktop entries
 systemctl --user daemon-reload
 systemctl --user enable --now betterwispr-linux.service
