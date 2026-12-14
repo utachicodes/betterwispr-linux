@@ -38,7 +38,8 @@ test for test.
 | `Persistence/` stores (0700/0600, never overwrite unreadable) | `config.py` + `history.py` (XDG dirs) | Same permissions discipline. History is JSONL; raw and final kept distinct. Retention (`HistoryRetention` + clock-trust guard) ported in `history.py`, state in the XDG state dir. |
 | `Persistence/FailedDictationStore.swift` | `failed.py` + CLI `retry` | Ported: 20 files / 7 days / 1 GB, oldest first, just-failed spared, folder-confined deletes. No backup-exclusion flag or clock-trust rule (documented in module). Kept only while history is on; retry uses the currently selected engine. |
 | `Domain/Meeting.swift` + `Persistence/MeetingStore.swift` | `meetings.py` | Ported, upstream-file compatible (Swift-epoch JSON dates, version-1 wrapper). Markdown dates fixed English instead of current locale; speaker-management mutations/grouping not ported. |
-| `Integrations/MCPServer.swift` | `mcp.py` + CLI `mcp` | Ported. Gate is the `mcp_server` setting; off message names the Linux command. Reader only: nothing records meetings on Linux yet. |
+| `Integrations/MCPServer.swift` | `mcp.py` + CLI `mcp` | Ported. Gate is the `mcp_server` setting; off message names the Linux command. Reader over saved files; capture is the `meeting` command (post-hoc v1). |
+| `Audio/MeetingRecorder.swift` (ChunkPolicy + chunk writer analysis) | `meeting_capture.py` + CLI `meeting` | Ported policy/gate/speech detection. Post-hoc chunking after recording stops (upstream transcribes live); mic + optional parecord monitor capture, transcribed serially, saved via MeetingStore. No speaker diarization, summaries, calendar or live progress in v1. |
 | App lifecycle, capsule, dashboard (SwiftUI) | CLI + daemon socket in `$XDG_RUNTIME_DIR` | No GUI in v1. `setup` writes a systemd user service and `.desktop` entries. |
 
 ## Not ported in v1 (roadmap, no fake claims)
@@ -47,10 +48,11 @@ test for test.
 - Parakeet and Cohere engines (CoreML-only upstream; Linux candidates:
   Parakeet v2 via sherpa-onnx int8, English-only, ~622 MB encoder —
   research §1c, not verified for v3).
-- Meeting capture: system-audio recording, speaker detection, calendar,
-  summaries, Ask. The meeting reader is ported (store, markdown/echo
-  transcript, MCP server); chunking policy remains to be ported with the
-  recorder.
+- Meeting capture v2: live chunk transcription while recording,
+  speaker diarization, summaries/notes models, calendar naming, Ask.
+  v1 records whole files (mic, plus other apps' audio via the
+  PulseAudio/PipeWire monitor source), chunks them after the fact with
+  the upstream policy, transcribes, and saves.
 - Chinese script conversion, writing styles/modes.
 - GlobalShortcuts portal hold-to-talk (compositor support varies;
   reliability not verified).

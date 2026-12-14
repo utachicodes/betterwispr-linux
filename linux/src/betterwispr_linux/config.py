@@ -6,6 +6,7 @@ named by `api_key_env`, keeping secrets out of the settings file).
 from __future__ import annotations
 
 import json
+import math
 import os
 import sys
 from dataclasses import asdict, dataclass, fields
@@ -88,6 +89,7 @@ class Settings:
     learn_corrections: bool = True  # learn vocabulary from edited dictations
     history_retention: str = "forever"  # forever | latest100 | threeDays | twoWeeks | threeMonths
     record_device: str = "default"
+    silence_threshold: float = 0.002  # meeting chunk speech gate (RMS)
     hotkey_key: str = "KEY_RIGHTALT"
 
     def validate(self) -> list[str]:
@@ -107,6 +109,8 @@ class Settings:
             )
         if self.engine == "api" and not self.api_endpoint:
             errors.append("engine 'api' needs api_endpoint set (audio is sent there)")
+        if not math.isfinite(self.silence_threshold) or not (0 < self.silence_threshold <= 1):
+            errors.append("silence_threshold must be a number greater than 0 and at most 1")
         return errors
 
     def engine_language(self) -> str | None:
@@ -138,6 +142,9 @@ def load_settings(path: Path | None = None) -> Settings:
                     # never open a gate it could not open through the CLI
                 elif kind in (str, "str") and isinstance(value, str):
                     setattr(settings, key, value)
+                elif kind in (float, "float") and isinstance(value, (int, float)) \
+                        and not isinstance(value, bool):
+                    setattr(settings, key, float(value))
     return settings
 
 
