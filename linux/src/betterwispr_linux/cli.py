@@ -1,0 +1,451 @@
+"""Command line. Mirrors the macOS BetterWisprCLI surface where it maps:
+list-models, download-model (explicit only), transcribe-file.
+Linux adds the session commands a desktop shortcut needs: serve, toggle,
+cancel, status, plus doctor, history, config and setup.
+"""
+
+from __future__ import annotations
+
+import argparse
+import dataclasses
+import os
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+from . import audio, daemon, history, hotkey, output, pipeline, providers
+from .config import (
+    Settings,
+    config_dir,
+    data_dir,
+    load_settings,
+    load_vocabulary,
+    save_settings,
+    settings_path,
+    state_dir,
+)
+from .providers import MODEL_CATALOG, SpeechError
+from .vocabulary import hints
+
+USAGE = """BetterWispr for Linux: local dictation, hold nothing, toggle a shortcut.
+
+Commands:
+  doctor                     Check recorders, engines, clipboard tools and permissions
+  list-models                List whisper.cpp models download-model can install
+  download-model NAME        Download a model into the data dir (the only download)
+  transcribe-file PATH       Transcribe an audio file and print the cleaned text
+  dictate-once               Record until Enter, then transcribe and deliver
+  serve [--hotkey hold]      Run the daemon (systemd user service or autostart)
+  toggle                     Start dictation, or stop and deliver. Bind this to a shortcut
+  cancel                     Discard the current recording
+  status                     Show daemon state
+  history [--limit N]        Print saved dictations (--clear deletes them)
+  config show                Print settings
+  config set KEY=VALUE ...   Change settings (api keys are never stored here)
+  setup                      Write the systemd user unit and .desktop entries
+
+Engines: whisper-cpp (default, local), faster-whisper (local, optional pip
+package), api (only when you set engine=api; audio goes to your endpoint).
+No engine ever falls back to another.
+Run with --help on a command for its options.
+"""
+
+
+def _fail(message: str) -> int:
+    print(f"BetterWispr: {message}", file=sys.stderr)
+    return 1
+
+
+def _model_override(settings: Settings, model: str | None) -> Settings:
+    if not model:
+        return settings
+    override = dataclasses.replace(settings)
+    if "/" in model or model.endswith(".bin"):
+        override.model = model
+    else:
+        override.model = f"ggml-{model}.bin"
+    return override
+
+
+def _cmd_doctor(settings: Settings) -> int:
+    problems = 0
+
+    def line(ok: bool, label: str, remedy: str = "") -> None:
+        nonlocal problems
+        if not ok:
+            problems += 1
+        print(f"{'ok      ' if ok else 'missing '}{label}" + ("" if ok else f"\n        {remedy}"))
+
+    line(sys.version_info >= (3, 9), f"Python {sys.version.split()[0]}")
+    try:
+        tool = audio.pick_recorder()
+        line(True, f"Recorder: {tool}")
+    except audio.RecorderError as exc:
+        line(False, "Recorder: none found", str(exc))
+
+    provider_ready = False
+    if settings.engine == "whisper-cpp":
+        probe = providers.WhisperCppProvider(settings)
+        binary = probe.binary()
+        line(binary is not None, f"whisper.cpp binary: {binary or 'not found'}",
+             "Install whisper-cli (build whisper.cpp or your distro package), "
+             "or set engine=faster-whisper.")
+        model_ok = probe.model_path().is_file()
+        line(model_ok, f"Model: {probe.model_path()}",
+             f"Run: betterwispr-linux download-model {settings.model.removeprefix('ggml-').removesuffix('.bin')}")
+        provider_ready = binary is not None and model_ok
+    elif settings.engine == "faster-whisper":
+        try:
+            providers.FasterWhisperProvider(settings).prepare()
+            line(True, f"faster-whisper: model {settings.faster_whisper_model} cached locally")
+            provider_ready = True
+        except SpeechError as exc:
+            line(False, "faster-whisper: not ready", str(exc))
+    elif settings.engine == "api":
+        line(bool(settings.api_endpoint), "API endpoint configured",
+             "Set api_endpoint in config (audio is sent there).")
+        line(bool(os.environ.get(settings.api_key_env)),
+             f"API key env var {settings.api_key_env} is set",
+             f"Export {settings.api_key_env} in your shell/systemd environment.")
+        provider_ready = bool(settings.api_endpoint and os.environ.get(settings.api_key_env))
+    else:
+        line(False, f"Engine: {settings.engine} (unknown)",
+             "Choose whisper-cpp, faster-whisper or api in settings.")
+
+    session = output.detect_session()
+    set_cmd, _get_cmd = output.clipboard_tools(session.is_wayland)
+    line(set_cmd is not None,
+         f"Clipboard tool ({'Wayland' if session.is_wayland else 'X11'} session)",
+         "Install wl-clipboard (Wayland) or xclip/xsel (X11).")
+    chord = output.paste_chord_command(session.is_wayland)
+    print(f"info    {'Synthetic Ctrl+V: ' + ' '.join(chord) if chord else 'Synthetic Ctrl+V: unavailable, clipboard-only delivery'}")
+    if settings.paste_mode == "auto" and session.is_wayland:
+        print("info    paste_mode=auto on Wayland copies to the clipboard only; "
+              "set paste_mode=type to try synthetic Ctrl+V where supported.")
+    socket_dir = daemon.socket_path().parent
+    try:
+        socket_dir.mkdir(parents=True, exist_ok=True)
+        probe = socket_dir / ".doctor-probe"
+        probe.write_text("", encoding="utf-8")
+        probe.unlink(missing_ok=True)
+        line(True, f"Daemon socket dir writable: {socket_dir}")
+    except OSError as exc:
+        line(False, f"Daemon socket dir writable: {socket_dir}", str(exc))
+    print("info    Hold-to-talk (evdev) is optional and off by default; see docs/linux-port.md.")
+    if problems:
+        print(f"\ndoctor: {problems} problem(s). Dictation needs a recorder, a ready engine and a clipboard tool.")
+        return 1
+    print("\ndoctor: ready." if provider_ready else "\ndoctor: tools present, but the selected engine is not ready (see above).")
+    return 0 if provider_ready else 1
+
+
+def _cmd_transcribe_file(args, settings: Settings) -> int:
+    path = Path(args.path).expanduser()
+    if not path.is_file():
+        return _fail(f"No such audio file: {path}")
+    if args.cleanup not in (None, "none", "light"):
+        return _fail("--cleanup must be none or light")
+    settings = _model_override(settings, args.model)
+    if args.engine:
+        settings = dataclasses.replace(settings, engine=args.engine)
+    errors = settings.validate()
+    if errors:
+        return _fail("; ".join(errors))
+    entries = load_vocabulary()
+    given = [v.strip() for v in (args.vocabulary or "").split(",") if v.strip()]
+    try:
+        provider = providers.make_provider(settings)
+        provider.prepare()
+        started = time.monotonic()
+        raw = provider.transcribe(path, settings.engine_language(), given + hints(entries))
+    except SpeechError as exc:
+        return _fail(str(exc))
+    if args.raw:
+        print(raw)
+    else:
+        prepared = pipeline.prepare(
+            raw,
+            language=settings.engine_language(),
+            entries=entries,
+            cleanup=args.cleanup or settings.cleanup,
+            digits=settings.digits,
+        )
+        print(prepared.text)
+    print(f"Completed in {time.monotonic() - started:.1f}s.", file=sys.stderr)
+    return 0
+
+
+def _cmd_dictate_once(settings: Settings) -> int:
+    manager = daemon.DictationManager(settings, entries=load_vocabulary())
+    try:
+        started = manager.start()
+    except Exception as exc:
+        return _fail(str(exc))
+    if "error" in started:
+        return _fail(started["error"])
+    print("Recording. Press Enter to stop, Ctrl-C to cancel.", file=sys.stderr)
+    try:
+        input()
+    except KeyboardInterrupt:
+        manager.cancel()
+        print("Cancelled. Nothing was transcribed or delivered.", file=sys.stderr)
+        return 130
+    except EOFError:
+        pass
+    result = manager.toggle()
+    if "error" in result:
+        return _fail(result["error"])
+    print(result.get("text", ""))
+    print(f"Delivered: {result.get('delivery')}.", file=sys.stderr)
+    return 0
+
+
+def _spawn_daemon() -> Path:
+    state_dir().mkdir(parents=True, exist_ok=True, mode=0o700)
+    log_path = state_dir() / "daemon.log"
+    log = open(log_path, "ab")
+    subprocess.Popen(
+        [sys.executable, "-m", "betterwispr_linux", "serve"],
+        stdin=subprocess.DEVNULL, stdout=log, stderr=log,
+        start_new_session=True, close_fds=True,
+    )
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        if daemon.is_running():
+            return daemon.socket_path()
+        time.sleep(0.1)
+    raise SystemExit(_fail("Daemon did not start. See ~/.local/state/betterwispr-linux/daemon.log"))
+
+
+def _cmd_toggle(settings: Settings, cmd: str) -> int:
+    if cmd == "toggle" and not daemon.is_running():
+        _spawn_daemon()
+    try:
+        reply = daemon.send_command(cmd)
+    except OSError as exc:
+        return _fail(f"Daemon is not running ({exc}). Start it with: betterwispr-linux serve")
+    if "error" in reply:
+        return _fail(reply["error"])
+    if cmd == "toggle" and reply.get("state") == "idle" and "text" in reply:
+        print(reply["text"])
+        print(f"Delivered: {reply.get('delivery')}.", file=sys.stderr)
+    elif cmd == "toggle":
+        print("Recording.", file=sys.stderr)
+    else:
+        print(reply)
+    return 0
+
+
+def _cmd_serve(args, settings: Settings) -> int:
+    manager = daemon.DictationManager(settings, entries=load_vocabulary())
+    if args.hotkey == "hold":
+        def on_press() -> None:
+            manager.start()
+
+        def on_release() -> None:
+            if manager.status()["state"] == "recording":
+                manager.toggle()
+
+        def watch() -> None:
+            try:
+                hotkey.listen_hold(settings.hotkey_key, on_press, on_release)
+            except hotkey.HotkeyError as exc:
+                print(f"BetterWispr: hold-to-talk disabled: {exc}", file=sys.stderr)
+
+        import threading
+        threading.Thread(target=watch, daemon=True).start()
+        print(f"Hold-to-talk on {settings.hotkey_key} (needs /dev/input access).", file=sys.stderr)
+    try:
+        daemon.serve(manager)
+    except KeyboardInterrupt:
+        return 0
+    return 0
+
+
+def _cmd_history(args) -> int:
+    if args.clear:
+        if not history.clear():
+            print("BetterWispr: could not clear history (see the history file).",
+                  file=sys.stderr)
+            return 1
+        print("History cleared.")
+        return 0
+    entries = history.load_entries(limit=args.limit)
+    for entry in reversed(entries):
+        when = time.strftime("%Y-%m-%d %H:%M", time.localtime(entry.timestamp))
+        print(f"{when}  [{entry.engine}]  {entry.text}")
+    if not entries:
+        print("No dictations saved.")
+    return 0
+
+
+def _cmd_config(args, settings: Settings) -> int:
+    if args.action == "set":
+        fields = {f.name: f.type for f in dataclasses.fields(Settings)}
+        for item in args.pairs:
+            key, sep, value = item.partition("=")
+            if not sep or key not in fields:
+                return _fail(f"Usage: config set KEY=VALUE (unknown or malformed: {item!r})")
+            if fields[key] in (bool, "bool"):  # future annotations make it "bool"
+                if value.lower() not in ("true", "false"):
+                    return _fail(f"{key} must be true or false")
+                setattr(settings, key, value.lower() == "true")
+            else:
+                setattr(settings, key, value)
+        errors = settings.validate()
+        if errors:
+            return _fail("; ".join(errors))
+        save_settings(settings)
+        print(f"Saved {settings_path()}")
+        return 0
+    import json
+    print(json.dumps(dataclasses.asdict(settings), indent=2))
+    print(f"# Settings file: {settings_path()}", file=sys.stderr)
+    return 0
+
+
+_SYSTEMD_UNIT = """[Unit]
+Description=BetterWispr Linux dictation daemon
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+ExecStart={python} -m betterwispr_linux serve
+Restart=on-failure
+
+[Install]
+WantedBy=graphical-session.target
+"""
+
+_DESKTOP = """[Desktop Entry]
+Type=Application
+Name=BetterWispr Linux
+Comment=Local dictation: toggle recording from your desktop shortcut
+Exec={python} -m betterwispr_linux serve
+Icon=betterwispr-linux
+Terminal=false
+Categories=Utility;Accessibility;
+Actions=Toggle;
+
+[Desktop Action Toggle]
+Name=Toggle dictation
+Exec={python} -m betterwispr_linux toggle
+"""
+
+
+def _cmd_setup(args) -> int:
+    python = sys.executable
+    unit = _SYSTEMD_UNIT.format(python=python)
+    desktop = _DESKTOP.format(python=python)
+    targets = [
+        (config_dir() / "systemd" / "user" / "betterwispr-linux.service", unit),
+        (data_dir() / "applications" / "org.betterwispr.linux.desktop", desktop),
+        (config_dir() / "autostart" / "org.betterwispr.linux.desktop", desktop),
+    ]
+    for path, content in targets:
+        if args.dry_run:
+            print(f"--- {path}\n{content}")
+        else:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(content, encoding="utf-8")
+            print(f"Wrote {path}")
+    if not args.dry_run:
+        print("\nEnable with one of:")
+        print("  systemctl --user daemon-reload && systemctl --user enable --now betterwispr-linux.service")
+        print("  # or log out and back in (the autostart entry starts the daemon)")
+        print("Then bind a desktop shortcut to: betterwispr-linux toggle")
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="betterwispr-linux", description="Local dictation for Linux.")
+    sub = parser.add_subparsers(dest="command")
+
+    sub.add_parser("doctor", help="check tools and permissions")
+    sub.add_parser("list-models", help="list downloadable whisper.cpp models")
+    p = sub.add_parser("download-model", help="download a model (explicit network action)")
+    p.add_argument("name")
+
+    p = sub.add_parser("transcribe-file", help="transcribe an audio file")
+    p.add_argument("path")
+    p.add_argument("--model", help="catalog name (base), file name (ggml-base.bin) or path")
+    p.add_argument("--engine", choices=("whisper-cpp", "faster-whisper", "api"))
+    p.add_argument("--language", help="language code, or auto")
+    p.add_argument("--vocabulary", help='comma-separated hint terms, e.g. "BetterWispr,Kubernetes"')
+    p.add_argument("--cleanup", choices=("none", "light"))
+    p.add_argument("--raw", action="store_true", help="print the raw transcript")
+
+    sub.add_parser("dictate-once", help="record in this terminal until Enter")
+    p = sub.add_parser("serve", help="run the dictation daemon")
+    p.add_argument("--hotkey", choices=("toggle", "hold"), default="toggle",
+                   help="toggle: desktop shortcut runs `toggle`. hold: evdev key (needs input group)")
+    sub.add_parser("toggle", help="start, or stop and deliver. Bind a desktop shortcut to this")
+    sub.add_parser("cancel", help="discard the current recording")
+    sub.add_parser("status", help="show daemon state")
+
+    p = sub.add_parser("history", help="print saved dictations")
+    p.add_argument("--limit", type=int, default=20)
+    p.add_argument("--clear", action="store_true")
+
+    p = sub.add_parser("config", help="show or change settings")
+    p.add_argument("action", choices=("show", "set"), nargs="?", default="show")
+    p.add_argument("pairs", nargs="*", help="KEY=VALUE pairs for set")
+
+    p = sub.add_parser("setup", help="write systemd user unit and .desktop entries")
+    p.add_argument("--dry-run", action="store_true")
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if not argv or argv in (["--help"], ["-h"], ["help"]):
+        print(USAGE)
+        return 0
+    args = build_parser().parse_args(argv)
+    settings = load_settings()
+    if args.command == "doctor":
+        return _cmd_doctor(settings)
+    if args.command == "list-models":
+        for name, size in MODEL_CATALOG.items():
+            print(f"{name}\tggml-{name}.bin\t{size}")
+        return 0
+    if args.command == "download-model":
+        if settings.engine == "faster-whisper":
+            provider = providers.FasterWhisperProvider(
+                dataclasses.replace(settings, faster_whisper_model=args.name))
+            try:
+                provider.prepare(download=True)
+            except SpeechError as exc:
+                return _fail(str(exc))
+            print(f"Downloaded faster-whisper model {args.name} to {provider._resolve(False)}")
+            return 0
+        try:
+            target = providers.download_model(args.name)
+        except (SpeechError, OSError) as exc:
+            return _fail(str(exc))
+        print(f"Installed {args.name} at {target}")
+        return 0
+    if args.command == "transcribe-file":
+        if args.language:
+            settings = dataclasses.replace(settings, language=args.language)
+        return _cmd_transcribe_file(args, settings)
+    if args.command == "dictate-once":
+        return _cmd_dictate_once(settings)
+    if args.command == "serve":
+        return _cmd_serve(args, settings)
+    if args.command in ("toggle", "cancel", "status"):
+        return _cmd_toggle(settings, args.command)
+    if args.command == "history":
+        return _cmd_history(args)
+    if args.command == "config":
+        return _cmd_config(args, settings)
+    if args.command == "setup":
+        return _cmd_setup(args)
+    print(USAGE)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

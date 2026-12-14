@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=BetterWispr Linux
+Comment=Local dictation daemon (bind a shortcut to: betterwispr-linux toggle)
+Exec=betterwispr-linux serve
+Icon=betterwispr-linux
+Terminal=false
+Categories=Utility;Accessibility;
+Actions=Toggle;
+
+[Desktop Action Toggle]
+Name=Toggle dictation
+Exec=betterwispr-linux toggle

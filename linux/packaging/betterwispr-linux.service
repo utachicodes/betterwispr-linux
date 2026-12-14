@@ -1,0 +1,11 @@
+[Unit]
+Description=BetterWispr Linux dictation daemon
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+ExecStart=/usr/bin/betterwispr-linux serve
+Restart=on-failure
+
+[Install]
+WantedBy=graphical-session.target

@@ -1,0 +1,167 @@
+"""Settings and XDG paths. Settings are one JSON file; no API key is ever
+stored in it (the API engine reads the key from the environment variable
+named by `api_key_env`, mirroring macOS Keychain separation).
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+from dataclasses import asdict, dataclass, fields
+from pathlib import Path
+
+from .vocabulary import VocabularyEntry
+
+ENGINES = ("whisper-cpp", "faster-whisper", "api")
+CLEANUP_LEVELS = ("none", "light")
+PASTE_MODES = ("auto", "clipboard", "type")
+
+
+def _xdg_dir(env_name: str, fallback: str, override_name: str) -> Path:
+    override = os.environ.get("BETTERWISPR_LINUX_HOME")
+    if override:
+        return Path(override).expanduser() / override_name / "betterwispr-linux"
+    base = os.environ.get(env_name)
+    if base:
+        return Path(base).expanduser() / "betterwispr-linux"
+    return Path.home() / fallback / "betterwispr-linux"
+
+
+def config_dir() -> Path:
+    return _xdg_dir("XDG_CONFIG_HOME", ".config", "config")
+
+
+def data_dir() -> Path:
+    return _xdg_dir("XDG_DATA_HOME", ".local/share", "data")
+
+
+def state_dir() -> Path:
+    return _xdg_dir("XDG_STATE_HOME", ".local/state", "state")
+
+
+def runtime_dir() -> Path:
+    override = os.environ.get("BETTERWISPR_LINUX_HOME")
+    if override:
+        return Path(override).expanduser() / "run"
+    base = os.environ.get("XDG_RUNTIME_DIR")
+    if base:
+        return Path(base) / "betterwispr-linux"
+    return state_dir() / "run"
+
+
+def settings_path() -> Path:
+    return config_dir() / "settings.json"
+
+
+def vocabulary_path() -> Path:
+    return config_dir() / "vocabulary.json"
+
+
+def models_dir() -> Path:
+    return data_dir() / "models"
+
+
+def history_path() -> Path:
+    return data_dir() / "history.jsonl"
+
+
+@dataclass
+class Settings:
+    # Built-in on-device transcription is the default and the only engine
+    # that needs no explicit selection paperwork, matching the macOS rules.
+    engine: str = "whisper-cpp"
+    model: str = "ggml-base.bin"  # multilingual base; .en models are English-only
+    whisper_cpp_bin: str = ""  # empty = find whisper-cli, then main, on PATH
+    faster_whisper_model: str = "base"
+    api_endpoint: str = ""
+    api_model: str = "whisper-1"
+    api_key_env: str = "OPENAI_API_KEY"
+    language: str = "auto"  # "auto" or a language code such as "en"
+    cleanup: str = "light"  # "none" (trim only) or "light"
+    digits: bool = True  # write spoken numbers as digits
+    paste_mode: str = "auto"  # auto | clipboard | type
+    keeps_copy: bool = True  # leave the transcript on the clipboard after pasting
+    save_history: bool = True
+    record_device: str = "default"
+    hotkey_key: str = "KEY_RIGHTALT"
+
+    def validate(self) -> list[str]:
+        errors = []
+        if self.engine not in ENGINES:
+            errors.append(f"engine must be one of {', '.join(ENGINES)}")
+        if self.cleanup not in CLEANUP_LEVELS:
+            errors.append(f"cleanup must be one of {', '.join(CLEANUP_LEVELS)}")
+        if self.paste_mode not in PASTE_MODES:
+            errors.append(f"paste_mode must be one of {', '.join(PASTE_MODES)}")
+        if self.engine == "api" and not self.api_endpoint:
+            errors.append("engine 'api' needs api_endpoint set (audio is sent there)")
+        return errors
+
+    def engine_language(self) -> str | None:
+        """The language code an engine receives; automatic becomes None."""
+        if not self.language or self.language.lower() == "auto":
+            return None
+        return self.language.split("-")[0].split("_")[0].lower() or None
+
+
+def load_settings(path: Path | None = None) -> Settings:
+    path = path or settings_path()
+    settings = Settings()
+    if path.is_file():
+        try:
+            raw = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            print(f"betterwispr-linux: warning: {path} is unreadable; using "
+                  "default settings (the file is left untouched).", file=sys.stderr)
+            return settings
+        if isinstance(raw, dict):
+            field_types = {f.name: f.type for f in fields(Settings)}
+            for key, value in raw.items():
+                kind = field_types.get(key)
+                if kind in (bool, "bool"):
+                    if isinstance(value, bool):
+                        setattr(settings, key, value)
+                    elif isinstance(value, str) and value.lower() in ("true", "false"):
+                        setattr(settings, key, value.lower() == "true")
+                    # junk-typed bools are ignored, keeping the safe default
+                elif kind in (str, "str") and isinstance(value, str):
+                    setattr(settings, key, value)
+    return settings
+
+
+def save_settings(settings: Settings, path: Path | None = None) -> Path:
+    path = path or settings_path()
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    try:
+        os.chmod(path.parent, 0o700)
+    except OSError:
+        pass
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(asdict(settings), indent=2) + "\n", encoding="utf-8")
+    try:
+        os.chmod(tmp, 0o600)
+    except OSError:
+        pass
+    tmp.replace(path)
+    return path
+
+
+def load_vocabulary(path: Path | None = None) -> list[VocabularyEntry]:
+    path = path or vocabulary_path()
+    if not path.is_file():
+        return []
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        print(f"betterwispr-linux: warning: {path} is unreadable; ignoring "
+              "vocabulary (the file is left untouched).", file=sys.stderr)
+        return []
+    entries = []
+    if isinstance(raw, list):
+        for item in raw:
+            if isinstance(item, dict) and isinstance(item.get("phrase"), str):
+                entries.append(
+                    VocabularyEntry(item["phrase"], str(item.get("replacement", "")))
+                )
+    return entries

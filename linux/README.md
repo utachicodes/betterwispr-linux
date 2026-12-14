@@ -1,0 +1,135 @@
+# BetterWispr for Linux
+
+Local dictation for Linux. This directory is the Linux build added by this
+fork; the macOS app is unchanged.
+
+**Fork credit.** BetterWispr was created by Kartik Labhshetwar and the
+contributors of [opennookorg/betterwispr](https://github.com/opennookorg/betterwispr)
+(upstream site: [betterwispr.com](https://betterwispr.com)), under the
+Apache-2.0 license retained in this repository. This fork takes that macOS
+app as its base and adds a from-scratch Linux implementation of the same
+dictation loop: the deterministic text core (cleanup, voice commands,
+spoken numbers, vocabulary) is ported from upstream's Swift
+`BetterWisprCore` and recorded in
+[`docs/oss-reuse.md`](../docs/oss-reuse.md); the daemon, recorder, providers
+and delivery are new Linux-native code. Full port map and limits:
+[docs/linux-port.md](../docs/linux-port.md).
+
+Status: **alpha.** What is verified today is the test suite (including the
+macOS expectations for cleanup, voice commands and spoken numbers, ported
+test for test) and CI on Ubuntu. What is not verified yet is recording from a
+real microphone on real Linux hardware, and synthetic paste on GNOME/KDE
+Wayland, which Wayland does not allow. Those are stated plainly below rather
+than papered over.
+
+## What you need
+
+- Python 3.9 or newer.
+- One recorder: `parecord` (pulseaudio-utils, also works through
+  PipeWire-pulse), `pw-record` (PipeWire), `arecord` (alsa-utils) or
+  `ffmpeg`. The first one found is used.
+- One engine:
+  - `whisper-cli` (whisper.cpp) plus a model file, downloaded only when you
+    run `download-model`. This is the default.
+  - or `pip install faster-whisper` (local, heavier).
+  - or an OpenAI-compatible API endpoint you configure yourself. Audio then
+    leaves your machine, only to that endpoint, only when you selected it.
+    There is no fallback between engines, ever.
+- A clipboard tool: `wl-copy` (Wayland) or `xclip`/`xsel` (X11).
+
+Run `betterwispr-linux doctor` and it checks all of this and says what to
+install.
+
+## Install
+
+From a checkout of this repository:
+
+```sh
+linux/scripts/install.sh
+```
+
+That copies the app into your data dir and puts `betterwispr-linux` in
+`~/.local/bin`. No network needed. Or, with pip:
+
+```sh
+pip install --user ./linux
+```
+
+## Quick start
+
+```sh
+betterwispr-linux doctor                 # what's missing
+betterwispr-linux download-model base    # ~142 MB, the one explicit download
+betterwispr-linux setup                  # systemd user unit + .desktop entries
+systemctl --user daemon-reload
+systemctl --user enable --now betterwispr-linux.service
+```
+
+Then bind a desktop shortcut to **toggle** dictation. Press it once, speak,
+press it again, and the text lands in the app you were typing in (or on your
+clipboard, ready to paste).
+
+- GNOME: Settings → Keyboard → Keyboard Shortcuts → Custom Shortcuts → Add.
+  Command: `betterwispr-linux toggle`. Pick a shortcut you will not clash
+  with, for example Ctrl+Alt+Space.
+- KDE Plasma: System Settings → Shortcuts → Custom Shortcuts, same command.
+- Sway/Hyprland: `bind = Ctrl+Alt+Space, exec, betterwispr-linux toggle`.
+- No daemon yet? `toggle` starts one for you.
+
+Terminal alternative: `betterwispr-linux dictate-once` records until you
+press Enter. Files: `betterwispr-linux transcribe-file recording.wav`
+(`--raw` for the untouched transcript, `--language es`, `--model small.en`).
+
+## Settings
+
+`betterwispr-linux config show` prints them; `config set KEY=VALUE` changes
+them. File: `~/.config/betterwispr-linux/settings.json` (XDG). Defaults:
+on-device `whisper-cpp`, multilingual `base` model, automatic language,
+light cleanup, spoken numbers as digits, history on. Vocabulary goes in
+`~/.config/betterwispr-linux/vocabulary.json` as
+`[{"phrase": "better whisper", "replacement": "BetterWispr"}]`.
+
+API keys are never stored in settings. If you set `engine=api`, the key is
+read from the environment variable named by `api_key_env`
+(default `OPENAI_API_KEY`).
+
+Files: models and history in `~/.local/share/betterwispr-linux/` (history is
+`history.jsonl`, mode 0600; `history --clear` deletes it). The daemon socket
+lives in `$XDG_RUNTIME_DIR/betterwispr-linux/`.
+
+## Delivery, honestly
+
+The text goes to your clipboard first. Synthetic Ctrl+V is sent only where
+it can work: X11 (`xdotool`), wlroots compositors (`wtype`), or `ydotool`
+with `/dev/uinput` access. On GNOME/KDE Wayland the compositor does not
+allow synthetic keystrokes from apps, so delivery is clipboard-only there:
+press Ctrl+V yourself. `paste_mode=auto` (default) does exactly that;
+`paste_mode=clipboard` never types; `paste_mode=type` tries wherever a tool
+exists. On X11 the active window is checked again before pasting, and a
+changed window means clipboard-only. Focus is never stolen.
+
+Hold-to-talk is not the default. Wayland does not let apps grab a key. If
+you want it anyway, `serve --hotkey hold` reads one key from `/dev/input`,
+which needs the `input` group. That group can read every keystroke on the
+machine. Read the warning in [docs/linux-port.md](../docs/linux-port.md)
+before enabling it.
+
+## Privacy
+
+- Default engine is on-device. Nothing is downloaded except by an explicit
+  `download-model` command. Loading an installed model never touches the
+  network.
+- Recordings are temporary files (folder 0700) and are deleted after each
+  dictation, success, failure or cancel.
+- History is local JSONL on your disk. Turn it off with
+  `config set save_history=false`; turning it off and clearing are yours to
+  run (`history --clear`).
+
+## Develop
+
+```sh
+python3 -m unittest discover -s linux/tests -v
+```
+
+Standard library only. CI runs the same suite on Ubuntu
+(`.github/workflows/linux.yml`).

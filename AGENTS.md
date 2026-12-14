@@ -34,6 +34,30 @@ Use `.agents/skills/write-swift/SKILL.md` for Swift work and
 suggested APIs against the actual deployment target and available compiler.
 Keep BetterShot-specific screenshot behavior out of this app.
 
+## Linux (this fork)
+
+`linux/` holds the Linux build: a standard-library-only Python daemon and
+CLI. The macOS app above is unchanged. Ported test-for-test from
+`BetterWisprCore`: `TranscriptCleaner`, `SpokenNumbers`, `VoiceCommands`,
+`VocabularyProcessor` and the AppModel pipeline order (Light path). See
+`docs/linux-port.md` for the full mapping and what is not ported.
+
+- Same invariants as macOS, enforced in `linux/src/betterwispr_linux/`:
+  local engine by default; API engine only when explicitly selected, never
+  as a fallback; models download only via `download-model`; API keys come
+  from the env var named in settings, never stored; a cancelled session
+  result is never delivered; if paste cannot safely reach the focused app,
+  leave the text on the clipboard.
+- Linux has no portable global hotkey or synthetic paste on Wayland. The
+  supported path is a desktop shortcut running
+  `betterwispr-linux toggle`. Evdev hold-to-talk is opt-in and carries an
+  `input`-group warning. Do not claim Wayland paste works on GNOME/KDE.
+- Verify Linux changes with
+  `PYTHONPATH=linux/src python3 -m unittest discover -s linux/tests`
+  (CI: `.github/workflows/linux.yml` on Ubuntu). Real-microphone and
+  per-compositor behavior is not verified until tested on Linux hardware;
+  say so plainly.
+
 ## Verification
 
 Run `swift build` and `swift test` for Swift changes. Run

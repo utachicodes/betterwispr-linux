@@ -1,0 +1,79 @@
+# Linux port notes
+
+This fork builds BetterWispr for Linux in `linux/`. The macOS app under
+`Sources/` is unchanged. This document states what maps, what does not, and
+what is still unverified, so nobody has to guess. Research behind the
+platform choices: `research/betterwispr-linux-stack.md` in the workspace
+(2026-12-14), with per-claim source URLs.
+
+## Why a new implementation instead of compiling the Swift app
+
+The Swift package is macOS-only by construction (see
+`docs/architecture.md`: "Core includes platform frameworks where needed; it
+is not a promise of Linux/iOS portability"). The app target is
+SwiftUI/AppKit; the speech engines are CoreML (WhisperKit, FluidAudio
+Parakeet/Cohere); capture is AVFoundation/CoreAudio including private
+process taps; delivery is Accessibility/Carbon; updates are Sparkle; keys
+live in Keychain. Swift on Linux has none of these frameworks. What does
+port is the deterministic core, and that is exactly what `linux/` ports,
+test for test.
+
+## Mapping
+
+| macOS (Sources/) | Linux (`linux/src/betterwispr_linux/`) | Status |
+|---|---|---|
+| `Transcription/TranscriptCleaner.swift` | `cleaner.py` | Ported. Language detection for automatic mode is a documented word-list heuristic instead of NaturalLanguage; undetectable counts as English, as in Swift. |
+| `Transcription/SpokenNumbers.swift` | `numbers.py` | Ported, including Indian grouping and anchors. |
+| `Transcription/VoiceCommands.swift` | `commands.py` | Ported. |
+| `Transcription/VocabularyProcessor.swift` + `VocabularyEntry` | `vocabulary.py` | Ported. Boundary class approximates Swift's letter/mark/number/underscore (Devanagari range added; other combining marks are approximated). |
+| Pipeline order in `AppModel.transcribe` (cleaner → vocab commands → voice commands → final vocabulary) | `pipeline.py` | Ported for the Light path. `cleanup=none` still applies commands, as on macOS. Writing modes, Chinese script conversion, format mode and the LLM "medium" polish are not in v1. |
+| `Speech/SpeechProvider.swift` protocol (prepare(download:) never downloads; explicit selection authorizes the network) | `providers.py` | Same contract. Engines: whisper-cpp (default), faster-whisper (optional), api (explicit only, key from env). No fallback between engines. |
+| `Speech/WhisperKitProvider.swift` (CoreML) | whisper.cpp `whisper-cli` subprocess | Replacement, not a port. Long CLI flags (`--output-txt`) per upstream issue #2926; output file verified. |
+| `Integrations/TextOutput.swift` (guarded paste, clipboard fallback, session guards) | `output.py` | Same rules, weaker tools. Clipboard first; synthetic Ctrl+V only (xdotool X11, wtype wlroots, ydotool uinput). Clipboard restored after paste when `keeps_copy=false`. |
+| Carbon global shortcut (hold/toggle) | Desktop shortcut → `betterwispr-linux toggle`; optional evdev hold (`serve --hotkey hold`) | Toggle is the portable path. Hold needs the `input` group. |
+| `Audio/AudioRecorder.swift` (AVFoundation) | `audio.py` probe chain: parecord → pw-record → arecord → ffmpeg, 16 kHz mono s16 WAV | Replacement. Stop sends SIGINT, then SIGTERM, then SIGKILL. |
+| `Persistence/` stores (0700/0600, never overwrite unreadable) | `config.py` + `history.py` (XDG dirs) | Same permissions discipline. History is JSONL; raw and final kept distinct. |
+| App lifecycle, capsule, dashboard (SwiftUI) | CLI + daemon socket in `$XDG_RUNTIME_DIR` | No GUI in v1. `setup` writes a systemd user service and `.desktop` entries. |
+
+## Not ported in v1 (roadmap, no fake claims)
+
+- GUI/tray app and onboarding.
+- Parakeet and Cohere engines (CoreML-only upstream; Linux candidates:
+  Parakeet v2 via sherpa-onnx int8, English-only, ~622 MB encoder —
+  research §1c, not verified for v3).
+- Meeting notes: system-audio capture, speaker detection, calendar,
+  summaries, Ask. The pure pieces (echo removal, chunking policy,
+  MCP server) are portable in principle and listed in the portability
+  sweep of 2026-12-14.
+- Localized (non-English) spoken numbers, Chinese script conversion,
+  email dictation layout, writing styles/modes, CorrectionLearner.
+- GlobalShortcuts portal hold-to-talk (compositor support varies;
+  reliability not verified).
+- Live preview / streaming partials.
+
+## Not verified on real Linux hardware yet
+
+1. Microphone recording end to end on a distro desktop (probe-chain WAV
+   finalisation on SIGINT per recorder).
+2. Synthetic paste behaviour per compositor (expected: clipboard-only on
+   GNOME/KDE Wayland by design).
+3. `graphical-session.target` availability across desktop environments
+   for the systemd unit; the XDG autostart entry is the fallback.
+4. Real CPU timings for `ggml-base` whisper.cpp on low-spec machines.
+   No timing numbers are claimed anywhere in this fork until measured.
+
+## Rules carried over from the macOS app
+
+- Built-in transcription is local and the default. An API engine is used
+  only when explicitly selected; it is never a fallback.
+- Models download only through the explicit `download-model` command.
+  Loading an installed model never touches the network.
+- API keys are never stored in settings or history. Read from the
+  environment variable named in settings.
+- A cancelled or stale session result is never delivered. The daemon
+  drops results whose generation was cancelled.
+- If paste cannot safely reach the focused app, the text stays on the
+  clipboard. Focus is never stolen.
+- Raw and corrected transcripts stay distinct.
+- No invented accuracy claims, benchmarks or manual-test results: a
+  thing is "verified" only where a test or CI run is linked.

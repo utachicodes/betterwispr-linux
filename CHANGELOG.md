@@ -4,6 +4,11 @@ All notable changes to BetterWispr are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/). The current version lives in `VERSION`.
 
+## [Unreleased]
+
+### Added
+- Linux build (this fork), under `linux/`: a standard-library Python dictation daemon and CLI with on-device whisper.cpp by default, optional faster-whisper, and an explicitly selected API engine (key from the environment, never stored). The deterministic text core — light cleanup, voice commands, spoken numbers as digits, vocabulary replacements — is ported from `BetterWisprCore` with its test expectations. Delivery is clipboard-first with synthetic Ctrl+V only where the compositor allows it; recording starts from a desktop shortcut running `betterwispr-linux toggle`. Alpha: real-microphone recording on Linux hardware is not verified yet. See `docs/linux-port.md`.
+
 ## [0.1.6] - 2026-11-13
 
 ### Added
