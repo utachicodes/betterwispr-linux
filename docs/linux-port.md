@@ -34,7 +34,7 @@ test for test.
 | `Integrations/TextOutput.swift` (guarded paste, clipboard fallback, session guards) | `output.py` | Same rules, weaker tools. Clipboard first; synthetic Ctrl+V only (xdotool X11, wtype wlroots, ydotool uinput). Clipboard restored after paste when `keeps_copy=false`. |
 | Carbon global shortcut (hold/toggle) | Desktop shortcut → `betterwispr-linux toggle`; optional evdev hold (`serve --hotkey hold`) | Toggle is the portable path. Hold needs the `input` group. |
 | `Audio/AudioRecorder.swift` (AVFoundation) | `audio.py` probe chain: parecord → pw-record → arecord → ffmpeg, 16 kHz mono s16 WAV | Replacement. Stop sends SIGINT, then SIGTERM, then SIGKILL. |
-| `Persistence/` stores (0700/0600, never overwrite unreadable) | `config.py` + `history.py` (XDG dirs) | Same permissions discipline. History is JSONL; raw and final kept distinct. |
+| `Persistence/` stores (0700/0600, never overwrite unreadable) | `config.py` + `history.py` (XDG dirs) | Same permissions discipline. History is JSONL; raw and final kept distinct. Retention (`HistoryRetention` + clock-trust guard) ported in `history.py`, state in the XDG state dir. |
 | `Persistence/FailedDictationStore.swift` | `failed.py` + CLI `retry` | Ported: 20 files / 7 days / 1 GB, oldest first, just-failed spared, folder-confined deletes. No backup-exclusion flag or clock-trust rule (documented in module). Kept only while history is on; retry uses the currently selected engine. |
 | App lifecycle, capsule, dashboard (SwiftUI) | CLI + daemon socket in `$XDG_RUNTIME_DIR` | No GUI in v1. `setup` writes a systemd user service and `.desktop` entries. |
 

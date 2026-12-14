@@ -84,6 +84,7 @@ class Settings:
     paste_mode: str = "auto"  # auto | clipboard | type
     keeps_copy: bool = True  # leave the transcript on the clipboard after pasting
     save_history: bool = True
+    history_retention: str = "forever"  # forever | latest100 | threeDays | twoWeeks | threeMonths
     record_device: str = "default"
     hotkey_key: str = "KEY_RIGHTALT"
 
@@ -95,6 +96,13 @@ class Settings:
             errors.append(f"cleanup must be one of {', '.join(CLEANUP_LEVELS)}")
         if self.paste_mode not in PASTE_MODES:
             errors.append(f"paste_mode must be one of {', '.join(PASTE_MODES)}")
+        if self.history_retention not in (
+            "forever", "latest100", "threeDays", "twoWeeks", "threeMonths"
+        ):
+            errors.append(
+                "history_retention must be one of forever, latest100, "
+                "threeDays, twoWeeks, threeMonths"
+            )
         if self.engine == "api" and not self.api_endpoint:
             errors.append("engine 'api' needs api_endpoint set (audio is sent there)")
         return errors
