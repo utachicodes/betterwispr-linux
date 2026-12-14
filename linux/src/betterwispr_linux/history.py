@@ -70,6 +70,8 @@ def load_entries(path: Path | None = None, limit: int | None = None) -> list[His
 
 def clear(path: Path | None = None) -> bool:
     path = path or history_path()
+    if not path.exists():
+        return True  # already clear
     try:
         path.unlink()
         return True

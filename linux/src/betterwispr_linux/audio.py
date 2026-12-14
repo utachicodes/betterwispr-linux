@@ -33,6 +33,8 @@ def recorder_command(tool: str, output: Path, device: str = "default") -> list[s
             "--file-format=wav", str(output),
         ]
     if tool == "pw-record":
+        # pw-record records the default source; record_device is not passed
+        # (its --target flag takes a node id, not a portable device name).
         return ["pw-record", "--channels=1", "--rate=16000", str(output)]
     if tool == "arecord":
         return [
@@ -40,9 +42,8 @@ def recorder_command(tool: str, output: Path, device: str = "default") -> list[s
             "-r", "16000", "-c", "1", "-t", "wav", str(output),
         ]
     if tool == "ffmpeg":
-        source = "default"
         return [
-            "ffmpeg", "-y", "-v", "error", "-f", "pulse", "-i", source,
+            "ffmpeg", "-y", "-v", "error", "-f", "pulse", "-i", device,
             "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le", str(output),
         ]
     raise RecorderError(f"Unknown recorder tool {tool!r}")
@@ -126,6 +127,11 @@ class Recorder:
                 "Recording produced no audio. Check the microphone "
                 "(pactl list short sources) and try again."
             )
+        if wav_seconds(self.path) <= 0:
+            raise RecorderError(
+                "Recording produced no audio. Check the microphone "
+                "(pactl list short sources) and try again."
+            )
         return self.path
 
     def discard(self) -> None:
@@ -135,5 +141,9 @@ class Recorder:
             process.wait(timeout=2)
         try:
             self.path.unlink()
+        except OSError:
+            pass
+        try:
+            self.path.parent.rmdir()  # only succeeds when the temp dir is empty
         except OSError:
             pass

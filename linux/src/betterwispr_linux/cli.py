@@ -98,11 +98,11 @@ def _cmd_doctor(settings: Settings) -> int:
         provider_ready = binary is not None and model_ok
     elif settings.engine == "faster-whisper":
         try:
-            import faster_whisper  # noqa: F401
-            line(True, "faster-whisper: installed")
+            providers.FasterWhisperProvider(settings).prepare()
+            line(True, f"faster-whisper: model {settings.faster_whisper_model} cached locally")
             provider_ready = True
-        except ImportError:
-            line(False, "faster-whisper: not installed", "Run: pip install faster-whisper")
+        except SpeechError as exc:
+            line(False, "faster-whisper: not ready", str(exc))
     elif settings.engine == "api":
         line(bool(settings.api_endpoint), "API endpoint configured",
              "Set api_endpoint in config (audio is sent there).")
@@ -110,6 +110,9 @@ def _cmd_doctor(settings: Settings) -> int:
              f"API key env var {settings.api_key_env} is set",
              f"Export {settings.api_key_env} in your shell/systemd environment.")
         provider_ready = bool(settings.api_endpoint and os.environ.get(settings.api_key_env))
+    else:
+        line(False, f"Engine: {settings.engine} (unknown)",
+             "Choose whisper-cpp, faster-whisper or api in settings.")
 
     session = output.detect_session()
     set_cmd, _get_cmd = output.clipboard_tools(session.is_wayland)
@@ -121,7 +124,15 @@ def _cmd_doctor(settings: Settings) -> int:
     if settings.paste_mode == "auto" and session.is_wayland:
         print("info    paste_mode=auto on Wayland copies to the clipboard only; "
               "set paste_mode=type to try synthetic Ctrl+V where supported.")
-    line(daemon.socket_path().parent.parent.exists() or True, f"Daemon socket: {daemon.socket_path()}")
+    socket_dir = daemon.socket_path().parent
+    try:
+        socket_dir.mkdir(parents=True, exist_ok=True)
+        probe = socket_dir / ".doctor-probe"
+        probe.write_text("", encoding="utf-8")
+        probe.unlink(missing_ok=True)
+        line(True, f"Daemon socket dir writable: {socket_dir}")
+    except OSError as exc:
+        line(False, f"Daemon socket dir writable: {socket_dir}", str(exc))
     print("info    Hold-to-talk (evdev) is optional and off by default; see docs/linux-port.md.")
     if problems:
         print(f"\ndoctor: {problems} problem(s). Dictation needs a recorder, a ready engine and a clipboard tool.")
@@ -255,7 +266,10 @@ def _cmd_serve(args, settings: Settings) -> int:
 
 def _cmd_history(args) -> int:
     if args.clear:
-        history.clear()
+        if not history.clear():
+            print("BetterWispr: could not clear history (see the history file).",
+                  file=sys.stderr)
+            return 1
         print("History cleared.")
         return 0
     entries = history.load_entries(limit=args.limit)
@@ -274,7 +288,7 @@ def _cmd_config(args, settings: Settings) -> int:
             key, sep, value = item.partition("=")
             if not sep or key not in fields:
                 return _fail(f"Usage: config set KEY=VALUE (unknown or malformed: {item!r})")
-            if fields[key] is bool:
+            if fields[key] in (bool, "bool"):  # future annotations make it "bool"
                 if value.lower() not in ("true", "false"):
                     return _fail(f"{key} must be true or false")
                 setattr(settings, key, value.lower() == "true")
@@ -398,6 +412,15 @@ def main(argv: list[str] | None = None) -> int:
             print(f"{name}\tggml-{name}.bin\t{size}")
         return 0
     if args.command == "download-model":
+        if settings.engine == "faster-whisper":
+            provider = providers.FasterWhisperProvider(
+                dataclasses.replace(settings, faster_whisper_model=args.name))
+            try:
+                provider.prepare(download=True)
+            except SpeechError as exc:
+                return _fail(str(exc))
+            print(f"Downloaded faster-whisper model {args.name} to {provider._resolve(False)}")
+            return 0
         try:
             target = providers.download_model(args.name)
         except (SpeechError, OSError) as exc:

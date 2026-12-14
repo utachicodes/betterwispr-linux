@@ -101,11 +101,14 @@ _MARKERS = {
 def _detect_language(text: str) -> str | None:
     if not text.strip():
         return None
-    # Scripts English never uses in dictation output: kana, hangul, han, cyrillic.
+    # Scripts English dictation does not output: kana, hangul, han, cyrillic,
+    # arabic, hebrew, devanagari, thai.
     non_latin = sum(
         1 for ch in text
         if "\u3040" <= ch <= "\u30ff" or "\uac00" <= ch <= "\ud7a3"
         or "\u4e00" <= ch <= "\u9fff" or "\u0400" <= ch <= "\u04ff"
+        or "\u0600" <= ch <= "\u06ff" or "\u0590" <= ch <= "\u05ff"
+        or "\u0900" <= ch <= "\u097f" or "\u0e00" <= ch <= "\u0e7f"
     )
     latin = sum(1 for ch in text if ch.isalpha() and ord(ch) < 0x250)
     if non_latin and non_latin >= max(1, latin // 2):

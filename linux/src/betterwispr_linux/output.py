@@ -40,7 +40,10 @@ class Session:
 
 def detect_session(env: dict | None = None) -> Session:
     env = env if env is not None else os.environ
-    return Session(is_wayland=bool(env.get("WAYLAND_DISPLAY")) and not env.get("DISPLAY"))
+    # Presence of WAYLAND_DISPLAY means a Wayland session, even when DISPLAY
+    # is also set for XWayland (GNOME/KDE do this). XWayland windows are not
+    # the focused native surface, so xdotool paste must not be assumed.
+    return Session(is_wayland=bool(env.get("WAYLAND_DISPLAY")))
 
 
 def clipboard_tools(is_wayland: bool, which=shutil.which) -> tuple[list[str] | None, list[str] | None]:

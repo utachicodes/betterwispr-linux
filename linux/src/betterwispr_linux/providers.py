@@ -82,7 +82,10 @@ class WhisperCppProvider:
     def binary(self) -> str | None:
         configured = self.settings.whisper_cpp_bin
         if configured:
-            return configured if Path(configured).is_absolute() or self._which(configured) else None
+            candidate = Path(configured).expanduser()
+            if candidate.is_absolute() or "/" in configured:
+                return str(candidate) if candidate.is_file() and os.access(candidate, os.X_OK) else None
+            return self._which(configured)
         return self._which("whisper-cli") or self._which("main")
 
     def model_path(self) -> Path:
@@ -143,36 +146,66 @@ class WhisperCppProvider:
 
 
 class FasterWhisperProvider:
+    """faster-whisper with local-files-only loading.
+
+    WhisperModel(name) would otherwise download from Hugging Face on first
+    use. That violates the explicit-download rule, so transcription only
+    ever loads a model already in the local cache or at a local path.
+    The one explicit path is prepare(download=True), used by the
+    download-model command when this engine is selected.
+    """
+
     name = "faster-whisper"
 
     def __init__(self, settings: Settings):
         self.settings = settings
         self._model = None
 
-    def _load(self):
+    def _import(self):
+        try:
+            import faster_whisper
+            return faster_whisper
+        except ImportError as exc:
+            raise SpeechError(
+                "faster-whisper is not installed. Run: pip install faster-whisper"
+            ) from exc
+
+    def _resolve(self, download: bool) -> str:
+        name = self.settings.faster_whisper_model
+        local = Path(name).expanduser()
+        if local.is_dir():
+            return str(local)
+        repo = name if "/" in name else f"Systran/faster-whisper-{name}"
+        try:
+            from huggingface_hub import snapshot_download
+        except ImportError as exc:
+            raise SpeechError(
+                "huggingface_hub is not available, so the cached faster-whisper "
+                "model cannot be located. Run: pip install faster-whisper"
+            ) from exc
+        try:
+            return snapshot_download(repo_id=repo, local_files_only=not download)
+        except Exception as exc:
+            if download:
+                raise SpeechError(f"Could not download faster-whisper model {name}: {exc}") from exc
+            raise SpeechError(
+                f"faster-whisper model {name} is not downloaded yet. "
+                f"Run: betterwispr-linux download-model {name} (with engine=faster-whisper)"
+            ) from exc
+
+    def _load(self, download: bool = False):
         if self._model is None:
-            try:
-                from faster_whisper import WhisperModel
-            except ImportError as exc:
-                raise SpeechError(
-                    "faster-whisper is not installed. Run: pip install faster-whisper "
-                    "(its first use downloads the model named in settings)."
-                ) from exc
-            self._model = WhisperModel(
-                self.settings.faster_whisper_model, device="cpu", compute_type="int8"
-            )
+            faster_whisper = self._import()
+            path = self._resolve(download)
+            self._model = faster_whisper.WhisperModel(path, device="cpu", compute_type="int8")
         return self._model
 
     def prepare(self, download: bool = False) -> None:
         if download:
-            self._load()  # the one explicit-download path for this engine
+            self._load(download=True)  # the one explicit-download path
         else:
-            try:
-                import faster_whisper  # noqa: F401
-            except ImportError as exc:
-                raise SpeechError(
-                    "faster-whisper is not installed. Run: pip install faster-whisper"
-                ) from exc
+            self._import()
+            self._resolve(download=False)
 
     def transcribe(
         self, audio_path: Path, language: str | None, vocabulary: list[str]
@@ -237,7 +270,9 @@ class ApiSpeechProvider:
             with self._open(request, timeout=300) as response:
                 payload = json.loads(response.read().decode("utf-8"))
         except urllib.error.URLError as exc:
-            raise SpeechError(f"API transcription failed: {exc.reason}") from exc
+            raise SpeechError(f"API transcription failed: {getattr(exc, 'reason', exc)}") from exc
+        except ValueError as exc:  # malformed JSON or non-UTF-8 body
+            raise SpeechError("API transcription returned a malformed response.") from exc
         text = payload.get("text") if isinstance(payload, dict) else None
         if not isinstance(text, str):
             raise SpeechError("API transcription returned no text.")
@@ -265,7 +300,15 @@ def download_model(name: str, destination: Path | None = None, opener=urllib.req
     target_dir = destination or models_dir()
     target_dir.mkdir(parents=True, exist_ok=True, mode=0o755)
     target = target_dir / f"ggml-{name}.bin"
+    # Download to a .part file and rename atomically: a truncated file at the
+    # final path would otherwise look "installed" to prepare().
+    part = target.with_suffix(".bin.part")
     url = _MODEL_URL.format(name=name)
-    with opener(url, timeout=600) as response, open(target, "wb") as handle:
-        shutil.copyfileobj(response, handle, length=1024 * 256)
+    try:
+        with opener(url, timeout=600) as response, open(part, "wb") as handle:
+            shutil.copyfileobj(response, handle, length=1024 * 256)
+    except OSError as exc:
+        part.unlink(missing_ok=True)
+        raise SpeechError(f"Download of {name} failed: {exc}") from exc
+    part.replace(target)
     return target

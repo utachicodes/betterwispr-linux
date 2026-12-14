@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 
@@ -111,11 +112,20 @@ def load_settings(path: Path | None = None) -> Settings:
         try:
             raw = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
-            return settings  # unreadable settings fall back to defaults, never crash
+            print(f"betterwispr-linux: warning: {path} is unreadable; using "
+                  "default settings (the file is left untouched).", file=sys.stderr)
+            return settings
         if isinstance(raw, dict):
-            known = {f.name for f in fields(Settings)}
+            field_types = {f.name: f.type for f in fields(Settings)}
             for key, value in raw.items():
-                if key in known:
+                kind = field_types.get(key)
+                if kind in (bool, "bool"):
+                    if isinstance(value, bool):
+                        setattr(settings, key, value)
+                    elif isinstance(value, str) and value.lower() in ("true", "false"):
+                        setattr(settings, key, value.lower() == "true")
+                    # junk-typed bools are ignored, keeping the safe default
+                elif kind in (str, "str") and isinstance(value, str):
                     setattr(settings, key, value)
     return settings
 
@@ -123,8 +133,16 @@ def load_settings(path: Path | None = None) -> Settings:
 def save_settings(settings: Settings, path: Path | None = None) -> Path:
     path = path or settings_path()
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    try:
+        os.chmod(path.parent, 0o700)
+    except OSError:
+        pass
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(asdict(settings), indent=2) + "\n", encoding="utf-8")
+    try:
+        os.chmod(tmp, 0o600)
+    except OSError:
+        pass
     tmp.replace(path)
     return path
 
@@ -136,6 +154,8 @@ def load_vocabulary(path: Path | None = None) -> list[VocabularyEntry]:
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
+        print(f"betterwispr-linux: warning: {path} is unreadable; ignoring "
+              "vocabulary (the file is left untouched).", file=sys.stderr)
         return []
     entries = []
     if isinstance(raw, list):

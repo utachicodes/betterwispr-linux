@@ -109,7 +109,8 @@ class DictationManager:
             generation = self._generation
             recorder, self._recorder = self._recorder, None
             window, self._window = self._window, None
-        assert recorder is not None
+        if recorder is None:
+            return {"state": "idle", "error": "not recording"}
         try:
             audio_path = recorder.stop()
             raw = self._provider.transcribe(
@@ -117,7 +118,7 @@ class DictationManager:
                 self.settings.engine_language(),
                 _pipeline_hints(self._entries),
             )
-        except (SpeechError, _audio.RecorderError) as exc:
+        except (SpeechError, _audio.RecorderError, OSError) as exc:
             recorder.discard()
             return {"state": "idle", "error": str(exc)}
         with self._lock:
@@ -136,12 +137,27 @@ class DictationManager:
         recorder.discard()
         if not prepared.text.strip():
             return {"state": "idle", "error": "Nothing was transcribed.", "text": ""}
+        history_error = None
         if self.settings.save_history:
-            _history.append_entry(_history.now_entry(
-                prepared.raw, prepared.text, self.settings.engine,
-                self.settings.engine_language(), prepared.vocabulary_fixes,
-            ))
-        outcome = self._deliver(prepared.text, window)
+            try:
+                _history.append_entry(_history.now_entry(
+                    prepared.raw, prepared.text, self.settings.engine,
+                    self.settings.engine_language(), prepared.vocabulary_fixes,
+                ))
+            except OSError as exc:
+                # A history failure must not lose the dictation itself.
+                history_error = f"could not save history: {exc}"
+        try:
+            outcome = self._deliver(prepared.text, window)
+        except (_output.OutputError, OSError) as exc:
+            result = {"state": "idle", "error": f"delivery failed: {exc}",
+                      "text": prepared.text}
+            if history_error:
+                result["error"] += f"; {history_error}"
+            return result
+        if history_error:
+            return {"state": "idle", "error": history_error, "text": prepared.text,
+                    "delivery": outcome}
         result = {
             "state": "idle", "text": prepared.text, "raw": prepared.raw,
             "delivery": outcome,
@@ -159,6 +175,8 @@ def _pipeline_hints(entries) -> list[str]:
 # --- socket server / client ---------------------------------------------------
 
 def _dispatch(manager: DictationManager, request: dict) -> dict:
+    if not isinstance(request, dict):
+        return {"state": "idle", "error": "request must be a JSON object"}
     cmd = request.get("cmd")
     if cmd == "toggle":
         return manager.toggle()
@@ -196,6 +214,8 @@ def serve(manager: DictationManager, path: Path | None = None) -> None:
                         reply = _dispatch(manager, request)
                     except (ValueError, UnicodeDecodeError) as exc:
                         reply = {"state": "idle", "error": f"bad request: {exc}"}
+                    except Exception as exc:  # a handler bug must not kill the daemon
+                        reply = {"state": "idle", "error": f"internal error: {exc}"}
                     conn.sendall((json.dumps(reply, ensure_ascii=False) + "\n").encode())
             except OSError:
                 continue  # a vanished client must never kill the daemon
