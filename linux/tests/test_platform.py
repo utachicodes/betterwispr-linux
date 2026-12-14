@@ -48,9 +48,11 @@ class PipelineTests(unittest.TestCase):
         prepared = pipeline.prepare("hello comma world", language="auto", cleanup="none")
         self.assertEqual(prepared.text, "hello, world")
 
-    def test_explicit_non_english_skips_voice_commands(self):
+    def test_explicit_non_english_skips_voice_commands_but_localizes_numbers(self):
+        # Voice commands are English-only, but localized spoken numbers
+        # still apply for an explicit non-English language (upstream order).
         prepared = pipeline.prepare("zwei Katzen, bitte", language="de")
-        self.assertEqual(prepared.text, "zwei Katzen, bitte")
+        self.assertEqual(prepared.text, "2 Katzen, bitte")
 
 
 class FakeHome:

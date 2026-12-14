@@ -25,6 +25,7 @@ test for test.
 | `Transcription/TranscriptCleaner.swift` | `cleaner.py` | Ported. Language detection for automatic mode is a documented word-list heuristic instead of NaturalLanguage; undetectable counts as English, as in Swift. |
 | `Transcription/SpokenNumbers.swift` | `numbers.py` | Ported, including Indian grouping and anchors. |
 | `Transcription/VoiceCommands.swift` | `commands.py` | Ported. |
+| `Transcription/LocalizedSpokenNumbers.swift` | `localized_numbers.py` | Ported with hand-built lexicons for pt/es/fr/de/it/ru/pl (upstream learns words from the system spell-out formatter; Python stdlib has none). Unsupported languages unchanged. Compound de/it words segmented instead of spell-back verified. Separated French forms merged before reading (upstream converts "soixante et onze" to "60 et 11"). |
 | `Transcription/EmailDictation.swift` | `email.py` | Ported. Letter class approximated (`[^\W\d_]` for `\p{L}`: letters/marks plus `'’.-`, no digits or underscores). Settings toggle `email_layout`. |
 | `Transcription/VocabularyProcessor.swift` + `VocabularyEntry` | `vocabulary.py` | Ported. Boundary class approximates Swift's letter/mark/number/underscore (Devanagari range added; other combining marks are approximated). |
 | Pipeline order in `AppModel.transcribe` (cleaner → vocab commands → voice commands → email layout → final vocabulary) | `pipeline.py` | Ported for the Light path. `cleanup=none` still applies commands, as upstream. Writing modes, Chinese script conversion, format mode and the LLM "medium" polish are not in v1. |
@@ -46,8 +47,7 @@ test for test.
   summaries, Ask. The pure pieces (echo removal, chunking policy,
   MCP server) are portable in principle and listed in the portability
   sweep of 2026-12-14.
-- Localized (non-English) spoken numbers, Chinese script conversion,
-  writing styles/modes, CorrectionLearner.
+- Chinese script conversion, writing styles/modes, CorrectionLearner.
 - GlobalShortcuts portal hold-to-talk (compositor support varies;
   reliability not verified).
 - Live preview / streaming partials.

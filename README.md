@@ -21,7 +21,7 @@ This repository is a fork of the upstream BetterWispr project, extended with a L
 - **Dictate anywhere** with a toggle shortcut you bind yourself (`betterwispr-linux toggle`): press once, speak, press again.
 - **On-device models** with whisper.cpp (multilingual ggml models), or the optional faster-whisper engine. Models download only when you run `download-model`.
 - **Cleanup you choose**: Light drops English fillers, repeats and false starts; None keeps every word.
-- **Voice commands** such as "comma", "new line" and "scratch that", and spoken numbers written as digits.
+- **Voice commands** such as "comma", "new line" and "scratch that", and spoken numbers written as digits — in English and in Portuguese, Spanish, French, German, Italian, Russian and Polish.
 - **Vocabulary fixes**: teach a misheard word once, including entries heard as commands, and it is spelled your way next time.
 - **Email layout**: say "write an email to Sam saying …" and get a greeting, body and sign-off laid out for you.
 - **Clipboard-first delivery**: text reaches your clipboard first, with synthetic Ctrl+V only where your session allows it. Focus is never stolen.
