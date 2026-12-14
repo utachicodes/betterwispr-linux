@@ -17,15 +17,19 @@ from __future__ import annotations
 import json
 import os
 import socket
+import subprocess
 import tempfile
 import threading
+import time
 from pathlib import Path
 
 from . import audio as _audio
+from . import correction_learner as _learner
+from . import correction_watcher as _watcher
 from . import history as _history
 from . import output as _output
 from . import pipeline as _pipeline
-from .config import Settings, load_vocabulary, runtime_dir
+from .config import Settings, load_vocabulary, runtime_dir, save_vocabulary
 from .providers import SpeechError, make_provider
 
 SOCKET_NAME = "daemon.sock"
@@ -57,6 +61,13 @@ class DictationManager:
         self._generation = 0
         self._window: str | None = None
         self.last_result: dict | None = None
+        # Clipboard correction watching (injectable for tests).
+        self._clipboard_reader = None  # None = real clipboard tools
+        self._watch_interval = 0.5
+        self._watch_polls = 60
+        self._watch_thread: threading.Thread | None = None
+        self._watch_generation: int | None = None
+        self.last_learned: list = []
 
     # -- state ---------------------------------------------------------------
     def status(self) -> dict:
@@ -190,6 +201,8 @@ class DictationManager:
             if history_error:
                 result["error"] += f"; {history_error}"
             return result
+        if self.settings.learn_corrections:
+            self._start_clipboard_watch(prepared.text, generation)
         if history_error:
             return {"state": "idle", "error": history_error, "text": prepared.text,
                     "delivery": outcome}
@@ -199,6 +212,96 @@ class DictationManager:
         }
         self.last_result = result
         return result
+
+
+    # -- clipboard correction watching -------------------------------------
+    # Linux adaptation of upstream's field watcher: after delivery, watch
+    # the clipboard. If the user copies an edited version of the dictated
+    # text back within the window, learn the fix into vocabulary.json.
+    # A new dictation (generation bump) stops the previous watch.
+
+    def _read_clipboard_text(self) -> str | None:
+        if self._clipboard_reader is not None:
+            return self._clipboard_reader()
+        session = _output.detect_session()
+        _set_cmd, get_cmd = _output.clipboard_tools(session.is_wayland)
+        return _output._read_clipboard(get_cmd, subprocess.run)
+
+    def _start_clipboard_watch(self, delivered_text: str, generation: int) -> None:
+        if (
+            self._watch_thread is not None
+            and self._watch_thread.is_alive()
+            and self._watch_generation == generation
+        ):
+            return
+        self._watch_generation = generation
+        thread = threading.Thread(
+            target=self._watch_clipboard,
+            args=(delivered_text, generation),
+            daemon=True,
+        )
+        self._watch_thread = thread
+        thread.start()
+
+    def _watch_clipboard(self, delivered_text: str, generation: int) -> None:
+        inserted = _watcher.comparable(delivered_text)
+        if not inserted:
+            return
+        baseline: str | None = None
+        settled = _watcher.SettledText("")
+        for _ in range(self._watch_polls):
+            with self._lock:
+                if self._generation != generation:
+                    return
+            time.sleep(self._watch_interval)
+            try:
+                raw = self._read_clipboard_text()
+            except Exception:
+                raw = None
+            if raw is None:
+                continue
+            value = _watcher.comparable(raw)
+            if baseline is None:
+                if inserted in value:
+                    baseline = value
+                    settled = _watcher.SettledText(value)
+                continue
+            if value == "":
+                break
+            settled_text = settled.observe(value)
+            if settled_text is None or settled_text == baseline:
+                continue
+            edited = _watcher.edit(inserted, baseline, settled_text)
+            if edited is not None and edited != inserted:
+                self._learn(inserted, edited)
+                inserted = edited
+                baseline = settled_text
+
+    def _learn(self, original: str, edited: str) -> None:
+        candidates = _learner.corrections(original, edited)
+        if not candidates:
+            return
+        # Never overwrite a vocabulary file we cannot read: a lenient load
+        # would turn corruption into silent data loss on save.
+        from .config import vocabulary_path
+
+        path = vocabulary_path()
+        if path.is_file():
+            try:
+                raw = json.loads(path.read_text(encoding="utf-8"))
+                if not isinstance(raw, list):
+                    return
+            except (OSError, ValueError):
+                return
+        vocabulary = load_vocabulary()
+        added = _learner.entries_for(candidates, vocabulary)
+        if not added:
+            return
+        try:
+            save_vocabulary(vocabulary + added)
+        except OSError:
+            return
+        self.last_learned = added
 
 
 def _pipeline_hints(entries) -> list[str]:
