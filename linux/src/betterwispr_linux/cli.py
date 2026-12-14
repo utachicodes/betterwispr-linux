@@ -171,6 +171,7 @@ def _cmd_transcribe_file(args, settings: Settings) -> int:
             entries=entries,
             cleanup=args.cleanup or settings.cleanup,
             digits=settings.digits,
+            email_layout=settings.email_layout,
         )
         print(prepared.text)
     print(f"Completed in {time.monotonic() - started:.1f}s.", file=sys.stderr)

@@ -80,6 +80,7 @@ class Settings:
     language: str = "auto"  # "auto" or a language code such as "en"
     cleanup: str = "light"  # "none" (trim only) or "light"
     digits: bool = True  # write spoken numbers as digits
+    email_layout: bool = True  # lay out spoken "write an email to …" requests
     paste_mode: str = "auto"  # auto | clipboard | type
     keeps_copy: bool = True  # leave the transcript on the clipboard after pasting
     save_history: bool = True

@@ -25,8 +25,9 @@ test for test.
 | `Transcription/TranscriptCleaner.swift` | `cleaner.py` | Ported. Language detection for automatic mode is a documented word-list heuristic instead of NaturalLanguage; undetectable counts as English, as in Swift. |
 | `Transcription/SpokenNumbers.swift` | `numbers.py` | Ported, including Indian grouping and anchors. |
 | `Transcription/VoiceCommands.swift` | `commands.py` | Ported. |
+| `Transcription/EmailDictation.swift` | `email.py` | Ported. Letter class approximated (`[^\W\d_]` for `\p{L}`: letters/marks plus `'’.-`, no digits or underscores). Settings toggle `email_layout`. |
 | `Transcription/VocabularyProcessor.swift` + `VocabularyEntry` | `vocabulary.py` | Ported. Boundary class approximates Swift's letter/mark/number/underscore (Devanagari range added; other combining marks are approximated). |
-| Pipeline order in `AppModel.transcribe` (cleaner → vocab commands → voice commands → final vocabulary) | `pipeline.py` | Ported for the Light path. `cleanup=none` still applies commands, as upstream. Writing modes, Chinese script conversion, format mode and the LLM "medium" polish are not in v1. |
+| Pipeline order in `AppModel.transcribe` (cleaner → vocab commands → voice commands → email layout → final vocabulary) | `pipeline.py` | Ported for the Light path. `cleanup=none` still applies commands, as upstream. Writing modes, Chinese script conversion, format mode and the LLM "medium" polish are not in v1. |
 | `Speech/SpeechProvider.swift` protocol (prepare(download:) never downloads; explicit selection authorizes the network) | `providers.py` | Same contract. Engines: whisper-cpp (default), faster-whisper (optional), api (explicit only, key from env). No fallback between engines. |
 | `Speech/WhisperKitProvider.swift` (CoreML) | whisper.cpp `whisper-cli` subprocess | Replacement, not a port. Long CLI flags (`--output-txt`) per upstream issue #2926; output file verified. |
 | `Integrations/TextOutput.swift` (guarded paste, clipboard fallback, session guards) | `output.py` | Same rules, weaker tools. Clipboard first; synthetic Ctrl+V only (xdotool X11, wtype wlroots, ydotool uinput). Clipboard restored after paste when `keeps_copy=false`. |
@@ -46,7 +47,7 @@ test for test.
   MCP server) are portable in principle and listed in the portability
   sweep of 2026-12-14.
 - Localized (non-English) spoken numbers, Chinese script conversion,
-  email dictation layout, writing styles/modes, CorrectionLearner.
+  writing styles/modes, CorrectionLearner.
 - GlobalShortcuts portal hold-to-talk (compositor support varies;
   reliability not verified).
 - Live preview / streaming partials.

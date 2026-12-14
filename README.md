@@ -23,6 +23,7 @@ This repository is a fork of the upstream BetterWispr project, extended with a L
 - **Cleanup you choose**: Light drops English fillers, repeats and false starts; None keeps every word.
 - **Voice commands** such as "comma", "new line" and "scratch that", and spoken numbers written as digits.
 - **Vocabulary fixes**: teach a misheard word once, including entries heard as commands, and it is spelled your way next time.
+- **Email layout**: say "write an email to Sam saying …" and get a greeting, body and sign-off laid out for you.
 - **Clipboard-first delivery**: text reaches your clipboard first, with synthetic Ctrl+V only where your session allows it. Focus is never stolen.
 - **History you control**: raw and final text saved locally with strict file permissions, one command to clear.
 - **Bring your own endpoint**: any OpenAI-compatible transcription endpoint you configure, with the key read from an environment variable. Never a fallback.

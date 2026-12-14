@@ -9,6 +9,10 @@
 4. Full vocabulary replacements last, so they restore names other steps
    may have lowercased.
 
+Between voice commands and final vocabulary, an English spoken email
+request ("write an email to Sam saying …") is laid out as greeting, body
+and sign-off, as upstream does on its Light path.
+
 The LLM "medium" cleanup step upstream is not in the Linux v1
 pipeline. Raw and final text stay distinct in the result.
 """
@@ -17,7 +21,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from . import cleaner, commands, vocabulary
+from . import cleaner, commands, email, vocabulary
 
 
 @dataclass(frozen=True)
@@ -33,6 +37,7 @@ def prepare(
     entries: list[vocabulary.VocabularyEntry] | None = None,
     cleanup: str = "light",
     digits: bool = True,
+    email_layout: bool = True,
 ) -> PreparedTranscript:
     entries = entries or []
     base = raw.strip() if cleanup == "none" else cleaner.clean(raw, language)
@@ -43,5 +48,9 @@ def prepare(
         if (not code or code == "auto" or code.startswith("en"))
         else heard
     )
+    if email_layout and cleaner.is_english(spoken, language):
+        composed = email.compose(spoken)
+        if composed is not None:
+            spoken = composed
     text, fixes = vocabulary.corrected(entries, spoken)
     return PreparedTranscript(raw=raw, text=text, vocabulary_fixes=fixes + command_fixes)

@@ -133,6 +133,7 @@ class DictationManager:
             entries=entries,
             cleanup=self.settings.cleanup,
             digits=self.settings.digits,
+            email_layout=self.settings.email_layout,
         )
         recorder.discard()
         if not prepared.text.strip():
