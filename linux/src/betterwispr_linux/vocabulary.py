@@ -21,6 +21,7 @@ _BOUNDARY = r"[\w\u0900-\u097F]"
 class VocabularyEntry:
     phrase: str
     replacement: str = ""
+    learned: bool = False  # learned from a user correction, not typed in by hand
 
     @property
     def effective_replacement(self) -> str:

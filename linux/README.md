@@ -130,6 +130,11 @@ before enabling it.
   private folder (0700/0600, at most 20 files, 7 days and 1 GB, oldest
   first) while history is on, so `betterwispr-linux retry` can transcribe
   it later with the engine selected then. Cancelled dictations are not kept.
+- After a dictation is delivered, BetterWispr watches your clipboard for
+  about 25 seconds. If you copy an edited version of the dictation back
+  while the delivered text is (or was just) on the clipboard, the fix is
+  learned into `vocabulary.json` (setting `learn_corrections`, on by
+  default; turn it off and nothing is watched).
 - History is local JSONL on your disk. Turn it off with
   `config set save_history=false` (kept failed recordings are deleted at
   the same moment), or clear both with `history --clear`. Retention limits

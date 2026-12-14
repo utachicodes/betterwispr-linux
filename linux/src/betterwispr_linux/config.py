@@ -85,6 +85,7 @@ class Settings:
     keeps_copy: bool = True  # leave the transcript on the clipboard after pasting
     save_history: bool = True
     mcp_server: bool = False  # connected apps may read saved meetings (off by default)
+    learn_corrections: bool = True  # learn vocabulary from edited dictations
     history_retention: str = "forever"  # forever | latest100 | threeDays | twoWeeks | threeMonths
     record_device: str = "default"
     hotkey_key: str = "KEY_RIGHTALT"
@@ -172,6 +173,28 @@ def load_vocabulary(path: Path | None = None) -> list[VocabularyEntry]:
         for item in raw:
             if isinstance(item, dict) and isinstance(item.get("phrase"), str):
                 entries.append(
-                    VocabularyEntry(item["phrase"], str(item.get("replacement", "")))
+                    VocabularyEntry(
+                        item["phrase"],
+                        str(item.get("replacement", "")),
+                        learned=item.get("learned") is True,
+                    )
                 )
     return entries
+
+
+def save_vocabulary(entries: list[VocabularyEntry], path: Path | None = None) -> Path:
+    """Atomically writes the vocabulary file (0600)."""
+    path = path or vocabulary_path()
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    tmp = path.with_name(path.name + f".tmp{os.getpid()}")
+    payload = [
+        {"phrase": e.phrase, "replacement": e.replacement, "learned": e.learned}
+        for e in entries
+    ]
+    tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    try:
+        os.chmod(tmp, 0o600)
+    except OSError:
+        pass
+    tmp.replace(path)
+    return path

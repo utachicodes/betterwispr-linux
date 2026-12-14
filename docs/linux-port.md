@@ -26,6 +26,7 @@ test for test.
 | `Transcription/SpokenNumbers.swift` | `numbers.py` | Ported, including Indian grouping and anchors. |
 | `Transcription/VoiceCommands.swift` | `commands.py` | Ported. |
 | `Transcription/LocalizedSpokenNumbers.swift` | `localized_numbers.py` | Ported with hand-built lexicons for pt/es/fr/de/it/ru/pl (upstream learns words from the system spell-out formatter; Python stdlib has none). Unsupported languages unchanged. Compound de/it words segmented instead of spell-back verified. Separated French forms merged before reading (upstream converts "soixante et onze" to "60 et 11"). |
+| `Transcription/CorrectionLearner.swift` (+ rules-only decision mapping from `CorrectionReviewer.swift`) | `correction_learner.py`, `correction_watcher.py` | Ported. No LLM reviewer (upstream itself falls back to rules-only decisions); the field watcher becomes a clipboard watcher after delivery (copy your edited dictation back within ~25 s). |
 | `Transcription/EmailDictation.swift` | `email.py` | Ported. Letter class approximated (`[^\W\d_]` for `\p{L}`: letters/marks plus `'’.-`, no digits or underscores). Settings toggle `email_layout`. |
 | `Transcription/VocabularyProcessor.swift` + `VocabularyEntry` | `vocabulary.py` | Ported. Boundary class approximates Swift's letter/mark/number/underscore (Devanagari range added; other combining marks are approximated). |
 | Pipeline order in `AppModel.transcribe` (cleaner → vocab commands → voice commands → email layout → final vocabulary) | `pipeline.py` | Ported for the Light path. `cleanup=none` still applies commands, as upstream. Writing modes, Chinese script conversion, format mode and the LLM "medium" polish are not in v1. |
@@ -50,7 +51,7 @@ test for test.
   summaries, Ask. The meeting reader is ported (store, markdown/echo
   transcript, MCP server); chunking policy remains to be ported with the
   recorder.
-- Chinese script conversion, writing styles/modes, CorrectionLearner.
+- Chinese script conversion, writing styles/modes.
 - GlobalShortcuts portal hold-to-talk (compositor support varies;
   reliability not verified).
 - Live preview / streaming partials.
