@@ -111,6 +111,7 @@ class DictationManager:
             window, self._window = self._window, None
         if recorder is None:
             return {"state": "idle", "error": "not recording"}
+        audio_path = None
         try:
             audio_path = recorder.stop()
             raw = self._provider.transcribe(
@@ -118,9 +119,37 @@ class DictationManager:
                 self.settings.engine_language(),
                 _pipeline_hints(self._entries),
             )
-        except (SpeechError, _audio.RecorderError, OSError) as exc:
+        except (SpeechError, _audio.RecorderError, OSError, RuntimeError) as exc:
+            with self._lock:
+                stale = self._generation != generation
+            if stale:
+                # Cancelled while transcribing: never keep, never deliver.
+                recorder.discard()
+                return {"state": "idle", "error": "cancelled"}
+            # Keep the audio for a later retry, as upstream does — only
+            # while history is on, and only when there is audio to keep.
+            kept = None
+            keep_error = None
+            candidate = audio_path or getattr(recorder, "path", None)
+            if (
+                self.settings.save_history
+                and candidate is not None
+                and Path(candidate).is_file()
+                and Path(candidate).stat().st_size > 44
+            ):
+                try:
+                    from .failed import FailedDictationStore
+
+                    kept = str(FailedDictationStore().keep(Path(candidate)))
+                except Exception as keep_exc:  # never mask the real error
+                    keep_error = str(keep_exc)
             recorder.discard()
-            return {"state": "idle", "error": str(exc)}
+            result = {"state": "idle", "error": str(exc)}
+            if kept:
+                result["kept"] = kept
+            if keep_error:
+                result["keep_error"] = keep_error
+            return result
         with self._lock:
             stale = self._generation != generation
         if stale:
