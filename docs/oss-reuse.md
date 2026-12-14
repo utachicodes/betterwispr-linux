@@ -350,3 +350,30 @@ from an ONNX/Core ML/MLX conversion library's license.
 
 The copied BetterShot development skills have separate provenance documented in
 [`skills.md`](skills.md).
+
+## Linux fork (`linux/`)
+
+This repository is a fork of the upstream macOS BetterWispr by Kartik
+Labhshetwar and the opennookorg contributors (Apache-2.0, retained in
+`LICENSE`). The Linux implementation under `linux/` is new work for this
+fork, built on that codebase:
+
+- `linux/src/betterwispr_linux/cleaner.py`, `numbers.py`, `commands.py`
+  and `vocabulary.py` port `TranscriptCleaner.swift`,
+  `SpokenNumbers.swift`, `VoiceCommands.swift` and
+  `VocabularyProcessor.swift` from upstream `BetterWisprCore` in this same
+  repository, keeping their behavior and pinning it with the upstream test
+  expectations ported into `linux/tests/`. Known deviations (automatic
+  language detection heuristic instead of NaturalLanguage; vocabulary
+  boundary approximation) are documented in `docs/linux-port.md`.
+- `linux/src/betterwispr_linux/pipeline.py` follows the post-processing
+  order of upstream `AppModel.transcribe` for the Light path.
+- `providers.py` keeps the contracts of upstream `SpeechProvider.swift`
+  (prepare without download, explicit engine selection, no fallback) with
+  Linux engines: whisper.cpp (MIT, see the table above), optional
+  faster-whisper, and a user-configured OpenAI-compatible endpoint.
+- The daemon, audio probe chain, clipboard/paste delivery, config and
+  history code are original to this fork and invoke system tools
+  (`parecord`, `arecord`, `ffmpeg`, `wl-copy`, `xclip`, `xdotool`, ...)
+  rather than vendoring them. No upstream macOS source was copied into
+  `linux/` beyond the ports listed above.
