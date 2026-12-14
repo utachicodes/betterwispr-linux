@@ -60,15 +60,16 @@ try {
       `${path}: large social card`,
     );
     assert.ok(
-      /<button\b[^>]*aria-haspopup="menu"[^>]*class="download-cta\b/.test(html),
-      `${path}: header download menu`,
+      html.includes(
+        'href="https://github.com/utachicodes/betterwispr-linux/blob/main/linux/README.md"',
+      ) && /class="download-cta\b/.test(html),
+      `${path}: header Linux install link`,
     );
-    for (const arch of ["arm64", "x86_64"]) {
-      assert.ok(
-        html.includes(`href="https://github.com/opennookorg/betterwispr/releases/latest/download/BetterWispr-${arch}.dmg"`),
-        `${path}: ${arch} download available`,
-      );
-    }
+    assert.ok(
+      !html.includes("Download for Apple Silicon") &&
+        !html.includes("BetterWispr-arm64.dmg"),
+      `${path}: no macOS download offered`,
+    );
     for (const [, href] of html.matchAll(/href="(\/[^"#]*)/g)) {
       assert.ok(
         paths.includes(href) ||
@@ -194,50 +195,26 @@ try {
     "Loading keeps a usable GitHub link without a fabricated count",
   );
   const homepage = await readFile("dist/index.html", "utf8");
-  const { default: Testimonials } = await vite.ssrLoadModule(
-    "/src/components/ui/cards.tsx",
-  );
-  const testimonial = {
-    name: "Test author",
-    handle: "@test_author",
-    quote: "An exact quote <preserved> & escaped.",
-    postUrl: "https://x.com/test_author/status/123456789",
-  };
-  const renderTestimonials = (testimonials) => renderToStaticMarkup(
-    createElement(Testimonials, { testimonials }),
-  );
-  const empty = renderTestimonials([]);
-  assert.equal(empty, "", "An empty testimonial list renders nothing");
-  const single = renderTestimonials([testimonial]);
-  assert.ok(single.includes(`href="${testimonial.postUrl}"`));
-  assert.ok(single.includes("An exact quote &lt;preserved&gt; &amp; escaped."));
-  assert.equal((single.match(/<blockquote/g) ?? []).length, 1);
-  assert.ok(!single.includes("testimonials-track"), "Small collections stay static");
-  const hackerNews = renderTestimonials([{ name: "hn_user", quote: "Neat.", postUrl: "https://news.ycombinator.com/item?id=50046250" }]);
-  assert.ok(hackerNews.includes('href="https://news.ycombinator.com/item?id=50046250"') && hackerNews.includes("Read on Hacker News"));
-  for (const postUrl of ["javascript:alert(1)", "https://x.com.evil.test/a/status/1", "https://example.com/a/status/1", "https://news.ycombinator.com.evil.test/item?id=1", "https://news.ycombinator.com/item?id=1&goto=https://evil.test", ""]) {
-    assert.ok(!renderTestimonials([{ ...testimonial, postUrl }]).includes("<a "), "Only X and Hacker News post URLs are linked");
-  }
-  const scrolling = renderTestimonials(Array.from({ length: 6 }, () => testimonial));
-  assert.equal((scrolling.match(/<blockquote/g) ?? []).length, 12);
-  assert.equal((scrolling.match(/aria-hidden="true" inert=""/g) ?? []).length, 2, "Marquee copies are hidden from assistive technology and keyboard navigation");
-  const { default: TestimonialsDemo } = await vite.ssrLoadModule("/src/components/ui/demo.tsx");
-  const demo = renderToStaticMarkup(createElement(TestimonialsDemo));
-  assert.ok(demo.includes("not real endorsements") && !demo.includes("<a "));
   assert.ok(
-    homepage.includes('id="testimonials"') &&
-      homepage.includes('href="https://news.ycombinator.com/item?id=') &&
-      homepage.includes('href="https://x.com/'),
-    "The homepage shows testimonials linked to their Hacker News and X sources",
+    homepage.includes('id="linux"') &&
+      homepage.includes("/assets/linux-dictation.svg") &&
+      homepage.includes(
+        'href="https://github.com/utachicodes/betterwispr-linux/blob/main/linux/README.md"',
+      ),
+    "The homepage presents the Linux build with its diagram and install link",
   );
-  assert.ok(!homepage.includes("Sample author"), "The homepage never imports fictional endorsements");
+  assert.ok(
+    !homepage.includes("hero-statue.png") &&
+      !homepage.includes('id="testimonials"') &&
+      !homepage.includes("\u2300"),
+    "The homepage carries no macOS hero art, testimonials or shortcut copy",
+  );
   const closing = homepage.match(/<section\b[^>]*aria-labelledby="start-title"[^>]*>([\s\S]*?)<\/section>/)?.[1] ?? "";
-  const highlightAt = closing.indexOf("without a single error!</mark>");
   assert.ok(
-    highlightAt > -1 &&
-      highlightAt < closing.indexOf("BetterWispr-arm64.dmg") &&
-      closing.includes('href="https://news.ycombinator.com/item?id=50046250"'),
-    "The closing download CTA leads with a highlighted, sourced launch quote",
+    closing.includes(
+      'href="https://github.com/utachicodes/betterwispr-linux/blob/main/linux/README.md"',
+    ) && closing.includes("betterwispr-linux download-model base"),
+    "The closing CTA leads to the Linux install instructions",
   );
   const menuButton = homepage.match(
     /<button\b[^>]*aria-controls="navigation-links"[^>]*>/,
@@ -254,13 +231,13 @@ try {
   assert.deepEqual(
     [...hero.matchAll(/<a\b[^>]*href="([^"]+)"/g)].map((match) => match[1]),
     [
-      "https://github.com/opennookorg/betterwispr/releases/latest/download/BetterWispr-arm64.dmg",
-      "https://github.com/opennookorg/betterwispr/releases/latest/download/BetterWispr-x86_64.dmg",
+      "https://github.com/utachicodes/betterwispr-linux/blob/main/linux/README.md",
+      "https://github.com/utachicodes/betterwispr-linux",
     ],
-    "The hero offers separate Apple Silicon and Intel downloads",
+    "The hero offers the Linux install instructions and the fork source",
   );
   console.log(
-    `Passed: ${paths.length} static pages, metadata, internal links, CTAs, ${articles.length + comparisons.length} blog posts, redirects, 404, OG image, GitHub stars, download count and testimonials.`,
+    `Passed: ${paths.length} static pages, metadata, internal links, CTAs, ${articles.length + comparisons.length} blog posts, redirects, 404, OG image, GitHub stars and download count.`,
   );
 } finally {
   await vite.close();

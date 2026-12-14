@@ -2,7 +2,7 @@
 
 Stored under XDG data (~/.local/share/betterwispr-linux/history.jsonl),
 folder 0700, file 0600. Turning history off deletes stored entries, as on
-macOS. Nothing here is ever uploaded.
+upstream. Nothing here is ever uploaded.
 """
 
 from __future__ import annotations

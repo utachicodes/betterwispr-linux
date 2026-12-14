@@ -4,7 +4,7 @@ import { useRef, useState } from "react";
 import BrandMark from "@/components/brand-mark";
 import DownloadCTA from "@/components/download-cta";
 import StarOnGithub from "@/components/star-on-github";
-import { BUY_ME_A_COFFEE_URL, GITHUB_URL } from "@/lib/links";
+import { BUY_ME_A_COFFEE_URL, FORK_GITHUB_URL } from "@/lib/links";
 
 export default function Header() {
   const [menuOpen, setMenuOpen] = useState(false);
@@ -88,7 +88,9 @@ export default function Header() {
             Buy me a coffee
           </a>
           <a
-            href={GITHUB_URL}
+            href={FORK_GITHUB_URL}
+            target="_blank"
+            rel="noopener noreferrer"
             className="rounded-lg px-3 py-3 text-base text-zinc-600 hover:bg-zinc-50 hover:text-zinc-900 sm:hidden"
           >
             GitHub

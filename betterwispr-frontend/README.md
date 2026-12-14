@@ -1,5 +1,7 @@
 # betterwispr-frontend
 
+The website for BetterWispr (upstream: [opennookorg/betterwispr](https://github.com/opennookorg/betterwispr), by Kartik Labhshetwar and contributors). This repository is a fork that adds an alpha Linux build; the homepage gained a "Linux, from this fork" section linking to the fork ([utachicodes/betterwispr-linux](https://github.com/utachicodes/betterwispr-linux), `linux/README.md` there). Downloads on this site stay upstream's macOS DMGs: keys in `apps/web/src/lib/links.ts` keep `GITHUB_REPO` pointed at opennookorg, and fork links live in the `FORK_*` constants. Do not present the Linux build as an upstream release; there is no Linux release file yet.
+
 This project was created with [Better-T-Stack](https://github.com/AmanVarshney01/create-better-t-stack), a modern TypeScript stack that combines React, TanStack Router, Hono, and more.
 
 ## Features

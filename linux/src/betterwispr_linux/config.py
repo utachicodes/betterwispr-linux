@@ -1,6 +1,6 @@
 """Settings and XDG paths. Settings are one JSON file; no API key is ever
 stored in it (the API engine reads the key from the environment variable
-named by `api_key_env`, mirroring macOS Keychain separation).
+named by `api_key_env`, keeping secrets out of the settings file).
 """
 
 from __future__ import annotations
@@ -69,7 +69,7 @@ def history_path() -> Path:
 @dataclass
 class Settings:
     # Built-in on-device transcription is the default and the only engine
-    # that needs no explicit selection paperwork, matching the macOS rules.
+    # that needs no explicit selection paperwork, matching the upstream rules.
     engine: str = "whisper-cpp"
     model: str = "ggml-base.bin"  # multilingual base; .en models are English-only
     whisper_cpp_bin: str = ""  # empty = find whisper-cli, then main, on PATH

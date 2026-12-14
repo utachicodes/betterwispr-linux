@@ -4,8 +4,8 @@ import { pageHead } from "@/lib/seo";
 export const Route = createFileRoute("/privacy")({
   head: () =>
     pageHead(
-      "Privacy | BetterWispr",
-      "How BetterWispr handles speech, local transcripts, model downloads and website visits.",
+      "Privacy | BetterWispr for Linux",
+      "How BetterWispr for Linux handles speech, local transcripts, model downloads and website visits.",
       "/privacy",
     ),
   component: () => (
@@ -13,62 +13,65 @@ export const Route = createFileRoute("/privacy")({
       <p className="eyebrow">Your data</p>
       <h1>Privacy</h1>
       <p>
-        BetterWispr’s built in speech models process dictation on your Mac.
-        The app has no account and never falls back to cloud transcription.
-        Audio or text leaves your Mac only through a provider you select.
+        BetterWispr for Linux transcribes with on-device models by default.
+        It has no account and never falls back to cloud transcription. Audio
+        or text leaves your machine only through an endpoint you select.
       </p>
       <h2>Speech and model downloads</h2>
       <p>
-        Microphone audio is processed by your selected local speech provider.
-        Downloadable models and tokenizers require an explicit installation
-        action. Apple speech requires a supported on device language and OS
-        assets. Downloads and app update checks use an internet connection.
+        Microphone audio is processed by your selected local speech engine.
+        Models download only when you run the explicit download command
+        (<code>betterwispr-linux download-model</code>); loading an installed
+        model never touches the network. The optional faster-whisper engine
+        loads cached models only, under the same rule.
       </p>
       <p>
-        You can select a speech API connection, such as Sarvam AI, Smallest AI
-        or an OpenAI compatible endpoint, or a notes model from Claude Code,
-        Codex or an API connection. That provider then receives your recordings
-        or text for transcription, meeting notes or Medium cleanup, under its
-        own privacy practices. If you turn on Allow any Claude Code sign-in, off
-        by default, meeting text can go to the destination Claude Code reports,
-        such as an API account, a company cloud account or a gateway, after you
-        confirm that destination in Models. This switch applies only to meeting
-        notes: Ask, Medium cleanup and correction review still need a Claude
-        subscription. BetterWispr shows what Claude Code reports and what its
-        settings files on your Mac say, and can’t verify the destination beyond
-        that. API keys are stored in your login Keychain.
-        Apple Intelligence and Ollama notes models run on your Mac.
+        You can select an OpenAI-compatible API endpoint in settings. That
+        provider then receives your recordings for transcription, under its
+        own privacy practices, and only because you selected it. The API key
+        is read from the environment variable named in settings; it is never
+        stored in the settings file, and never sent anywhere but your chosen
+        endpoint.
       </p>
       <h2>History and recordings</h2>
       <p>
-        Settings, vocabulary and optional dictation history are stored in your
-        Mac’s Application Support folder. Dictation history includes both raw
-        and corrected text and is enabled by default. You can turn history off
-        for future dictations. This local data is not encrypted by the app.
+        Settings and vocabulary live in your XDG config directory; optional
+        dictation history is one JSONL file in your XDG data directory (mode
+        0600), holding both the raw and the corrected text. History is on by
+        default and can be turned off or cleared at any time
+        (<code>betterwispr-linux history --clear</code>). This local data is
+        not encrypted by the app.
       </p>
       <p>
-        Temporary dictation recordings are removed after normal completion or
-        cancellation. Force quitting or a system crash can interrupt cleanup.
-        Meeting recordings are a separate feature with their own local saved
-        files.
+        Temporary dictation recordings are written to a private folder
+        (mode 0700) and removed after completion, failure or cancellation. A
+        crash can interrupt that cleanup; failed recordings are not kept for
+        retry on Linux.
       </p>
-      <h2>Permissions and other apps</h2>
+      <h2>Clipboard, paste and permissions</h2>
       <p>
-        Microphone access is needed to record. Accessibility access is used to
-        insert text in another app, and Apple speech requires Speech Recognition
-        permission. Automatic insertion can use the clipboard. The destination
-        app handles the inserted text under its own privacy practices.
+        Delivery is clipboard-first: the text is copied so nothing is lost,
+        and synthetic Ctrl+V is sent only where your session supports it
+        (X11, or the tools your compositor allows). On most Wayland sessions
+        nothing is typed for you; you paste yourself. The destination app
+        handles the inserted text under its own privacy practices.
+        Microphone access is provided by your sound server. The optional
+        evdev hold-to-talk mode reads one key from /dev/input and needs the
+        input group, which can read all keystrokes; it is off by default.
       </p>
       <h2>This website</h2>
       <p>
-        The website does not request microphone access or upload speech. Hosting
-        providers process network requests to serve the site. Following a
-        download, GitHub or other external link takes you to that service and
-        its privacy practices.
+        The website does not request microphone access or upload speech.
+        Hosting providers process network requests to serve the site.
+        Following an install or source link takes you to GitHub and its
+        privacy practices.
       </p>
-      <h2>Contact</h2>
+      <h2>About this fork</h2>
       <p>
-        Questions about BetterWispr can be sent to{" "}
+        BetterWispr for Linux is a fork of the upstream open-source
+        BetterWispr project by Kartik Labhshetwar and contributors. Questions
+        about the Linux build belong on the fork’s GitHub issues; the
+        upstream author can be reached at{" "}
         <a href="https://x.com/code_kartik">Kartik Labhshetwar</a>.
       </p>
     </article>

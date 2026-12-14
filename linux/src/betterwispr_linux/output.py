@@ -1,6 +1,6 @@
 """Text delivery: clipboard first, synthetic Ctrl+V only where it works.
 
-Mirrors the macOS rules in Integrations/TextOutput.swift as far as Linux
+Mirrors the upstream rules in Integrations/TextOutput.swift as far as Linux
 allows: never steal focus, never paste into a window that changed since
 recording started (checked on X11 via xdotool getactivewindow; Wayland
 apps cannot ask, so Wayland synthetic paste is opt-in via paste_mode),

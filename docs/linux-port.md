@@ -1,14 +1,14 @@
-# Linux port notes
+# Linux design and port notes
 
-This fork builds BetterWispr for Linux in `linux/`. The macOS app under
-`Sources/` is unchanged. This document states what maps, what does not, and
+This fork builds BetterWispr for Linux in `linux/`, based on the upstream
+project under `Sources/`. This document states what maps, what does not, and
 what is still unverified, so nobody has to guess. Research behind the
 platform choices: `research/betterwispr-linux-stack.md` in the workspace
 (2026-12-14), with per-claim source URLs.
 
 ## Why a new implementation instead of compiling the Swift app
 
-The Swift package is macOS-only by construction (see
+The upstream Swift package is platform-specific by construction (see
 `docs/architecture.md`: "Core includes platform frameworks where needed; it
 is not a promise of Linux/iOS portability"). The app target is
 SwiftUI/AppKit; the speech engines are CoreML (WhisperKit, FluidAudio
@@ -20,13 +20,13 @@ test for test.
 
 ## Mapping
 
-| macOS (Sources/) | Linux (`linux/src/betterwispr_linux/`) | Status |
+| Upstream (`Sources/`) | Linux (`linux/src/betterwispr_linux/`) | Status |
 |---|---|---|
 | `Transcription/TranscriptCleaner.swift` | `cleaner.py` | Ported. Language detection for automatic mode is a documented word-list heuristic instead of NaturalLanguage; undetectable counts as English, as in Swift. |
 | `Transcription/SpokenNumbers.swift` | `numbers.py` | Ported, including Indian grouping and anchors. |
 | `Transcription/VoiceCommands.swift` | `commands.py` | Ported. |
 | `Transcription/VocabularyProcessor.swift` + `VocabularyEntry` | `vocabulary.py` | Ported. Boundary class approximates Swift's letter/mark/number/underscore (Devanagari range added; other combining marks are approximated). |
-| Pipeline order in `AppModel.transcribe` (cleaner → vocab commands → voice commands → final vocabulary) | `pipeline.py` | Ported for the Light path. `cleanup=none` still applies commands, as on macOS. Writing modes, Chinese script conversion, format mode and the LLM "medium" polish are not in v1. |
+| Pipeline order in `AppModel.transcribe` (cleaner → vocab commands → voice commands → final vocabulary) | `pipeline.py` | Ported for the Light path. `cleanup=none` still applies commands, as upstream. Writing modes, Chinese script conversion, format mode and the LLM "medium" polish are not in v1. |
 | `Speech/SpeechProvider.swift` protocol (prepare(download:) never downloads; explicit selection authorizes the network) | `providers.py` | Same contract. Engines: whisper-cpp (default), faster-whisper (optional), api (explicit only, key from env). No fallback between engines. |
 | `Speech/WhisperKitProvider.swift` (CoreML) | whisper.cpp `whisper-cli` subprocess | Replacement, not a port. Long CLI flags (`--output-txt`) per upstream issue #2926; output file verified. |
 | `Integrations/TextOutput.swift` (guarded paste, clipboard fallback, session guards) | `output.py` | Same rules, weaker tools. Clipboard first; synthetic Ctrl+V only (xdotool X11, wtype wlroots, ydotool uinput). Clipboard restored after paste when `keeps_copy=false`. |
@@ -62,7 +62,7 @@ test for test.
 4. Real CPU timings for `ggml-base` whisper.cpp on low-spec machines.
    No timing numbers are claimed anywhere in this fork until measured.
 
-## Rules carried over from the macOS app
+## Rules carried over from upstream
 
 - Built-in transcription is local and the default. An API engine is used
   only when explicitly selected; it is never a fallback.

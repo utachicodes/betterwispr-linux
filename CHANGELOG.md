@@ -8,6 +8,7 @@ All notable changes to BetterWispr are listed here. The format follows
 
 ### Added
 - Linux build (this fork), under `linux/`: a standard-library Python dictation daemon and CLI with on-device whisper.cpp by default, optional faster-whisper, and an explicitly selected API engine (key from the environment, never stored). The deterministic text core — light cleanup, voice commands, spoken numbers as digits, vocabulary replacements — is ported from `BetterWisprCore` with its test expectations. Delivery is clipboard-first with synthetic Ctrl+V only where the compositor allows it; recording starts from a desktop shortcut running `betterwispr-linux toggle`. Alpha: real-microphone recording on Linux hardware is not verified yet. See `docs/linux-port.md`.
+- Presentation is Linux-first throughout: the top-level README, Linux README, port notes and the website (`betterwispr-frontend/`) now describe the Linux build only, with new fork imagery (`docs/assets/fork-banner.svg`, `docs/assets/linux-dictation.svg`, re-rendered OG image) replacing the previous hero art. Upstream attribution and license notices are retained.
 
 ## [0.1.6] - 2026-11-13
 

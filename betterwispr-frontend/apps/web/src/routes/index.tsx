@@ -2,144 +2,79 @@ import { ArrowRightIcon, CheckIcon, CoffeeIcon } from "@phosphor-icons/react";
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
 import DownloadCTA, { ClosingCTA } from "@/components/download-cta";
-import DownloadCount from "@/components/download-count";
-import HeroDemo from "@/components/hero-demo";
-import FeatureBento from "@/components/feature-bento";
-import Testimonials, { type Testimonial } from "@/components/ui/cards";
-import { comparisons } from "@/lib/comparisons";
-import { BUY_ME_A_COFFEE_URL } from "@/lib/links";
+import { BUY_ME_A_COFFEE_URL, LINUX_README_URL } from "@/lib/links";
 import { pageHead } from "@/lib/seo";
 
 export const Route = createFileRoute("/")({
   component: HomeComponent,
   head: () =>
     pageHead(
-      "BetterWispr: local dictation for macOS",
-      "Hold a shortcut, speak, and BetterWispr types clean text into any Mac app. Local speech models, a style for each app, meeting notes and insights. Free and open source, with no account required.",
+      "BetterWispr for Linux: local dictation",
+      "Press a shortcut, speak, and BetterWispr for Linux delivers clean text clipboard-first, pasted into the app you were typing in where your session allows it. On-device whisper.cpp speech models, the same cleanup and vocabulary rules as upstream. Free and open source, with no account required.",
       "/",
     ),
 });
 
 const FAQS = [
   [
-    "Is BetterWispr free?",
-    "Yes. BetterWispr is free and open source under Apache 2.0, with no dictation subscription, account or API key requirement. Model files use storage on your Mac.",
+    "Is BetterWispr for Linux free?",
+    "Yes. It is free and open source under Apache 2.0, with no dictation subscription, account or API key requirement. Model files use storage on your machine.",
   ],
   [
-    "Which Macs does it support?",
-    "BetterWispr requires macOS 14 or later. Apple Silicon is recommended for local model inference. Model availability and performance depend on your hardware and language.",
-  ],
-  [
-    "Does it work without internet?",
-    "Yes, once a compatible local model and its required assets are installed. Downloadable models need an explicit installation first. Apple on device speech also depends on supported languages and OS assets. There is no cloud transcription fallback.",
+    "What does it need?",
+    "Python 3.9 or newer, one audio recorder (parecord, pw-record, arecord or ffmpeg), a clipboard tool (wl-copy, xclip or xsel), and a speech engine: whisper.cpp plus a model you download once, or the optional faster-whisper package. `betterwispr-linux doctor` checks all of this and says what to install.",
   ],
   [
     "How do I dictate?",
-    "Focus a text field, hold Option + Space, speak, and release to transcribe. You can switch to press to toggle or choose a different shortcut in Settings. With a Parakeet model, the capsule shows your words as you speak. The text BetterWispr pastes is the transcription of the whole recording, made when you release.",
+    "Bind a desktop shortcut to `betterwispr-linux toggle` in your desktop settings (GNOME, KDE, Sway, Hyprland all work). Press it once, speak, press it again. The daemon transcribes on-device, cleans the text, and delivers it started from where you were typing. No daemon running yet? `toggle` starts one for you.",
   ],
   [
-    "Why does it need permissions?",
-    "Microphone permission lets BetterWispr record your voice. Accessibility permission allows automatic insertion into another app. Apple speech also requires Speech Recognition permission. You control these in System Settings.",
+    "Does it paste into my app?",
+    "The text always lands on your clipboard first, so nothing is lost. Synthetic Ctrl+V is sent only where your session allows it: X11, wlroots compositors, or ydotool with /dev/uinput access. On GNOME/KDE Wayland the compositor does not allow apps to send keystrokes, so delivery is clipboard-only there and you press Ctrl+V yourself. Focus is never stolen, and on X11 the active window is re-checked before any paste.",
   ],
   [
-    "What if automatic paste does not work?",
-    "BetterWispr checks the target app before inserting text. If it cannot safely paste, retrieve the transcript from the dashboard and copy it yourself. Secure fields and some apps may block automatic insertion.",
-  ],
-  [
-    "Which languages are supported?",
-    "Language support depends on the selected model. Parakeet TDT v3 covers 25 European languages, Parakeet Japanese covers Japanese, and Whisper offers broader multilingual recognition. Apple speech depends on your locale and installed assets. Filler cleanup, styles and voice commands work in English. Test your chosen model with your own speech.",
+    "Does it work without internet?",
+    "Yes, once a local model is installed. Models download only through the explicit `download-model` command, and loading an installed model never touches the network. An OpenAI-compatible API endpoint is available if you select it in settings, with the key read from an environment variable; it is never used as a fallback.",
   ],
   [
     "Does it rewrite everything I say?",
-    "Only as much as you choose. Auto cleanup starts at Light, which removes English filler words, repeats and false starts. Choose None to keep every word, or Medium to also edit English for clarity with the notes model you chose in Models. Apple Intelligence and Ollama do that on your Mac. Claude Code, Codex and API connections send the dictation to that provider, and only if you pick one. Styles adjust punctuation and capitalization for each kind of app. History keeps the raw transcript, and Use Original restores it.",
+    "Only as much as you choose. The default Light cleanup removes English filler words, repeats and false starts, and resolves corrections that repeat a word. Choose None to keep every word but the trim. Voice commands (comma, new line, scratch that), spoken numbers as digits and your vocabulary replacements then apply, in that fixed order. History keeps the raw transcript next to the final text.",
   ],
   [
-    "Can it take meeting notes?",
-    "Yes. Notetaker transcribes your microphone as Me and, on macOS 14.2 or later, other apps’ audio as Them, while you write your own notes. Afterwards, Apple Intelligence on supported Macs running macOS 26 or a local Ollama model writes the summary, decisions and action items on your Mac. Claude Code, Codex and OpenAI compatible endpoints are optional and send the transcript to that provider. Without a notes model, the transcript and your notes are still saved.",
+    "Is my voice uploaded?",
+    "Not by default. The default engine is whisper.cpp running on your machine. Recordings are temporary files, deleted after each dictation. Only if you set the API engine do recordings go to your chosen endpoint, and its key is read from the environment, never stored in settings.",
   ],
   [
-    "Does it learn my words?",
-    "Yes. Add names and terms in Vocabulary, or fix a misheard word in History or right after it is pasted. BetterWispr adds the correction to Vocabulary and spells it your way next time. You can turn learning off in Settings.",
+    "What is not there yet?",
+    "This is an alpha build. The text core is ported from upstream and covered by tests and Ubuntu CI, but recording from a real microphone on Linux hardware is not verified yet. There is no graphical app yet: it is a daemon, a CLI and a shortcut. Meetings, calendar and formatting modes are not ported.",
   ],
 ];
 
-const TESTIMONIALS: Testimonial[] = [
-  {
-    name: "GodelNumbering",
-    quote: "Just tried it out as I was looking for something that does this exact thing well (macbook). So far I dictated about 5 different things in different contexts, it worked without a single error! Good choice to pick parakeet v3.\nNice work, thanks for building it!",
-    postUrl: "https://news.ycombinator.com/item?id=50046250",
-  },
-  {
-    name: "Ed | supersetapp.com",
-    handle: "@edsonboldrini",
-    quote: "I'm using this one and it's amazing",
-    postUrl: "https://x.com/edsonboldrini/status/2110483450759127044",
-    image: "https://pbs.twimg.com/profile_images/1950971738004520960/x6P9r8Bk_200x200.jpg",
-  },
-  {
-    name: "Adetola Solesi",
-    handle: "@adetola_solesi",
-    quote: "ok so someone made a free, open source dictation app for Mac. Hold Option and Space, talk, let go, and it types into whatever app you're in. The speech models run on your Mac, unless you plug in an API yourself. No account needed.",
-    postUrl: "https://x.com/adetola_solesi/status/2109431458519548036",
-    image: "https://pbs.twimg.com/profile_images/1980046673611988992/1Y-CcolV_200x200.jpg",
-  },
-  {
-    name: "apparent",
-    quote: "Interested to give this a try. I've tried Wispr Flow and found it to be quite good, but a bit pricey for my taste. I guess I assumed there were equally good models that were cheaper, and I suppose this is one of them.",
-    postUrl: "https://news.ycombinator.com/item?id=50051742",
-  },
-  {
-    name: "予知言 Lucian",
-    handle: "@YuzhiyanLucian",
-    quote: "语音输入也要按月订阅，我有点受不了。\n\nBetterWispr 是个免费的 Mac 语音输入工具。按住快捷键说话，松开，文字就填进当前输入框。\n\n选内置模型，下载好以后可以离线转写，录音不用上传。",
-    postUrl: "https://x.com/YuzhiyanLucian/status/2109842025994506677",
-    image: "https://pbs.twimg.com/profile_images/2109250064698753024/5fYTY_yO_200x200.jpg",
-  },
-  {
-    name: "Sameer Vanjari",
-    handle: "@VanjariSameer",
-    quote: "I just read your post in the morning. and now you have the app. Amazing.",
-    postUrl: "https://x.com/VanjariSameer/status/2108248442770534481",
-    image: "https://pbs.twimg.com/profile_images/1595780430233743362/2e1GDWhj_200x200.jpg",
-  },
-  {
-    name: "小弟调调",
-    handle: "@jaywcjlove",
-    quote: "BetterWispr - 免费开源、本地优先的 Wispr Flow 替代品：用 Whisper、Parakeet 和 Apple 语音在设备端听写",
-    postUrl: "https://x.com/jaywcjlove/status/2109855640743280671",
-    image: "https://pbs.twimg.com/profile_images/764536725750165504/DFOYV1w3_200x200.jpg",
-  },
-  {
-    name: "frenchie4111",
-    quote: "This is awesome. I really want to get something like this integrated directly into my agent IDE.",
-    postUrl: "https://news.ycombinator.com/item?id=50044781",
-  },
-  {
-    name: "AI 极客新闻",
-    handle: "@aigeeknews",
-    quote: "开源的 macOS 离线听写\n\nBetterWispr 按住 ⌥ Space 说话，松开后文字落进当前应用，转写在本机用 Whisper、Parakeet 或 Apple 的语音识别跑。",
-    postUrl: "https://x.com/aigeeknews/status/2109847316614217748",
-    image: "https://pbs.twimg.com/profile_images/2101566279299809280/ETiRfmNX_200x200.jpg",
-  },
-  {
-    name: "Nikhil Bhima",
-    handle: "@nikhilbhima",
-    quote: "haha, product looks good btw\n\ngoodluck :)",
-    postUrl: "https://x.com/nikhilbhima/status/2108231675977384037",
-    image: "https://pbs.twimg.com/profile_images/2043046755663749120/weEgP_gC_200x200.jpg",
-  },
-  {
-    name: "Na6z",
-    quote: "This is pretty neat, I built something similar a couple months ago.",
-    postUrl: "https://news.ycombinator.com/item?id=50044482",
-  },
-  {
-    name: "Rahul Karajgikar",
-    handle: "@Road_Kill11",
-    quote: "sick stuff man",
-    postUrl: "https://x.com/Road_Kill11/status/2108238524323643466",
-    image: "https://pbs.twimg.com/profile_images/1940948153450004480/Fpdxv7On_200x200.jpg",
-  },
+const FEATURES: Array<[string, string]> = [
+  [
+    "On-device by default",
+    "whisper.cpp transcribes on your machine with a local ggml model. The optional faster-whisper engine loads cached models only. Nothing downloads except through the explicit download command, and there is no cloud fallback.",
+  ],
+  [
+    "Cleanup that respects your words",
+    "Light cleanup drops English fillers, stutters and false starts, and resolves self-corrections that repeat a word. None keeps every word but the trim. The raw transcript always stays next to the final text in history.",
+  ],
+  [
+    "Voice commands and numbers",
+    "Say comma, question mark or new paragraph as you talk. Say scratch that to delete the last sentence. Spoken numbers become digits in the same pass, from small counts to lakh and crore amounts.",
+  ],
+  [
+    "Your words, your spelling",
+    "Vocabulary entries fix mishearings once and for all, including entries taught as spoken commands, so a misheard word becomes punctuation before commands run. Entries live in one JSON file you own.",
+  ],
+  [
+    "Clipboard-first, focus respected",
+    "Text reaches your clipboard first, then a synthetic Ctrl+V only where your session supports it. If the focused window changed, or paste is not allowed, the clipboard copy is your recovery. Focus is never stolen.",
+  ],
+  [
+    "History you control",
+    "Dictations are saved locally as raw and final text in one file with strict permissions. Turn history off in settings, or clear it with one command. Nothing here is uploaded.",
+  ],
 ];
 
 function HomeComponent() {
@@ -149,10 +84,10 @@ function HomeComponent() {
         className="home-hero relative isolate overflow-hidden bg-[#00159d] text-white"
         aria-labelledby="hero-title"
       >
-        <div className="page-shell relative z-10 pt-10 pb-6 text-center sm:pt-14 sm:pb-8 lg:flex lg:min-h-[640px] lg:items-center lg:py-20 lg:text-left">
+        <div className="page-shell relative z-10 pt-10 pb-10 text-center sm:pt-14 sm:pb-14 lg:flex lg:min-h-[640px] lg:items-center lg:py-20 lg:text-left">
           <div className="mx-auto max-w-xl lg:mx-0 lg:w-1/2">
             <p className="eyebrow text-white/75">
-              Open source dictation for Mac
+              Open source dictation for Linux
             </p>
             <h1
               id="hero-title"
@@ -163,51 +98,67 @@ function HomeComponent() {
               Send it clean.
             </h1>
             <p className="mx-auto mt-5 max-w-md text-base leading-relaxed text-white/85 sm:text-lg lg:mx-0 lg:mt-6">
-              Hold{" "}
-              <kbd className="whitespace-nowrap font-medium text-white">
-                ⌥ Space
-              </kbd>{" "}
-              in any app and just talk. BetterWispr drops the ums and false
-              starts, spells names your way and writes in the style you set for
-              each app. Speech stays on your Mac.
+              Press your shortcut, talk, press it again. BetterWispr drops
+              the ums and false starts, spells names your way and writes
+              numbers as digits. Speech stays on your machine.
             </p>
             <div className="mt-6 lg:mt-8">
               <DownloadCTA />
             </div>
             <p className="mt-3 text-xs leading-relaxed text-white/75 sm:text-sm lg:mt-4">
-              <DownloadCount className="font-semibold text-white" />
-              Free · macOS 14+
+              Free · Linux · Python 3.9+
               <span className="block sm:inline">
                 <span className="hidden sm:inline"> · </span>
-                Apple Silicon recommended
+                Alpha build, run from source
               </span>
             </p>
             <ul
               className="mt-6 flex flex-wrap justify-center gap-x-4 gap-y-2 text-xs text-white/85 sm:text-sm lg:mt-8 lg:justify-start lg:gap-x-6"
               aria-label="Product essentials"
             >
-              {["No account", "Local speech models", "Meeting notes built in"].map(
-                (text) => (
-                  <li key={text} className="flex items-center gap-2">
-                    <CheckIcon className="size-4" />
-                    {text}
-                  </li>
-                ),
-              )}
+              {[
+                "No account",
+                "On-device speech models",
+                "Clipboard-first delivery",
+              ].map((text) => (
+                <li key={text} className="flex items-center gap-2">
+                  <CheckIcon className="size-4" />
+                  {text}
+                </li>
+              ))}
             </ul>
           </div>
+          <div className="mx-auto mt-10 w-full max-w-xl lg:mx-0 lg:mt-0 lg:w-1/2 lg:pl-14">
+            <pre
+              aria-label="Terminal example of installing and using BetterWispr for Linux"
+              className="overflow-x-auto rounded-2xl bg-zinc-950/90 p-5 text-left font-mono text-sm leading-relaxed text-zinc-100 shadow-2xl"
+            >
+              <span className="text-zinc-500">{`$ linux/scripts/install.sh`}</span>
+              {"\n"}
+              <span className="text-zinc-500">{`$ betterwispr-linux download-model base`}</span>
+              {"\n"}
+              <span className="text-zinc-500">{`$ betterwispr-linux doctor`}</span>
+              {"\n"}
+              <span className="text-emerald-400">ready.</span>
+              {"\n"}
+              <span className="text-zinc-500">{`# bind a shortcut to: betterwispr-linux toggle`}</span>
+              {"\n"}
+              <span className="text-zinc-100">then press, speak, press. </span>
+              <span className="text-emerald-400">Delivered: copied.</span>
+            </pre>
+          </div>
         </div>
-        <img
-          src="/assets/hero-statue.png"
-          alt=""
-          width={1672}
-          height={941}
-          fetchPriority="high"
-          className="h-[clamp(240px,75vw,360px)] w-full object-cover object-right lg:absolute lg:inset-0 lg:h-full"
-        />
       </section>
+
       <section className="page-shell py-12 sm:py-20">
-        <HeroDemo />
+        <img
+          src="/assets/linux-dictation.svg"
+          alt="How Linux dictation works: shortcut toggle, record, on-device whisper.cpp, text cleanup, then paste or clipboard"
+          width={1200}
+          height={340}
+          loading="lazy"
+          className="w-full rounded-xl border border-zinc-200"
+        />
       </section>
 
       <section aria-labelledby="features" className="page-shell pb-24">
@@ -215,9 +166,19 @@ function HomeComponent() {
           id="features"
           className="mx-auto max-w-[680px] text-center text-3xl tracking-tight text-zinc-900"
         >
-          Speak in any app. BetterWispr handles the rest.
+          Speak in any app. Clipboard first, paste where allowed.
         </h2>
-        <FeatureBento />
+        <div className="mt-12 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {FEATURES.map(([title, body]) => (
+            <article
+              key={title}
+              className="rounded-2xl border border-zinc-200 bg-white p-6"
+            >
+              <h3 className="text-base font-medium text-zinc-900">{title}</h3>
+              <p className="mt-2 text-sm text-pretty text-zinc-600">{body}</p>
+            </article>
+          ))}
+        </div>
       </section>
 
       <section
@@ -238,15 +199,15 @@ function HomeComponent() {
             {[
               [
                 "Set up once",
-                "Install BetterWispr and follow the welcome guide through permissions and your first local speech model.",
+                "Run the installer, check your recorder and engine with doctor, download a model when you choose to, and bind your desktop shortcut to the toggle command.",
               ],
               [
-                "Hold and speak",
-                "Place your cursor in a text field. Hold Option + Space and say what you want to write.",
+                "Press and speak",
+                "Put the cursor where you want the text. Press your shortcut once and say what you want to write.",
               ],
               [
-                "Release to type",
-                "Let go to transcribe. Clean text arrives in the app you were using, in the style you set for it.",
+                "Press again, delivered",
+                "Press once more to finish. Clean text lands on your clipboard and, where your session allows it, is pasted into the app you were using.",
               ],
             ].map(([title, body], index) => (
               <li key={title}>
@@ -261,7 +222,43 @@ function HomeComponent() {
         </div>
       </section>
 
-      <Testimonials testimonials={TESTIMONIALS} />
+      <section
+        id="linux"
+        className="page-shell pb-24"
+        aria-labelledby="linux-title"
+      >
+        <div className="grid gap-8 border-t border-zinc-200 pt-12 md:grid-cols-[1fr_2fr]">
+          <div>
+            <p className="eyebrow">Install</p>
+            <h2 id="linux-title" className="mt-4 text-3xl tracking-tight">
+              From source, in minutes.
+            </h2>
+            <p className="mt-4 text-base text-zinc-600">
+              There is no release file to download yet. The installer copies
+              the app into your data directory and puts one command on your
+              path; no network needed for that step. The model download is a
+              separate command you run when you are ready.
+            </p>
+            <a
+              href={LINUX_README_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="mt-6 inline-flex min-h-11 items-center gap-2 text-sm font-semibold hover:text-zinc-600"
+            >
+              Read the Linux README
+              <ArrowRightIcon />
+            </a>
+          </div>
+          <pre className="overflow-x-auto rounded-xl bg-zinc-950 p-5 font-mono text-sm leading-relaxed text-zinc-100">
+            <span className="text-zinc-500">{`# from a checkout of the fork`}</span>
+            {"\nlinux/scripts/install.sh\nbetterwispr-linux download-model base\nbetterwispr-linux doctor\nbetterwispr-linux setup\n"}
+            <span className="text-zinc-500">
+              {"# then bind a desktop shortcut to:"}
+            </span>
+            {"\nbetterwispr-linux toggle"}
+          </pre>
+        </div>
+      </section>
 
       <section className="bg-paper py-20" aria-labelledby="local-title">
         <div className="page-shell grid items-start gap-12 md:grid-cols-2">
@@ -271,9 +268,9 @@ function HomeComponent() {
           </div>
           <div>
             <p className="mt-6 max-w-lg text-base text-zinc-600">
-              Models run on your Mac. Downloads happen when you choose to
-              install them. Your speech doesn’t need a round trip to a
-              transcription server.
+              Models run on your machine. Downloads happen when you choose to
+              run them. Your speech doesn’t need a round trip to a
+              transcription server, and no engine silently falls back to one.
             </p>
             <Link
               to="/privacy"
@@ -286,54 +283,10 @@ function HomeComponent() {
         </div>
       </section>
 
-      <section className="page-shell py-24" aria-labelledby="blog-title">
-        <div className="flex flex-col justify-between gap-6 sm:flex-row sm:items-end">
-          <div>
-            <p className="eyebrow">From the blog</p>
-            <h2
-              id="blog-title"
-              className="mt-4 text-3xl tracking-tight sm:text-4xl"
-            >
-              Your voice. Your call.
-            </h2>
-            <p className="mt-4 max-w-xl text-base text-zinc-600">
-              There’s more than one good dictation app. Our comparisons cover
-              local processing, offline use and writing workflows, with
-              official sources.
-            </p>
-          </div>
-          <Link
-            to="/blog"
-            className="inline-flex shrink-0 items-center gap-2 text-sm font-semibold hover:text-zinc-600"
-          >
-            All posts
-            <ArrowRightIcon />
-          </Link>
-        </div>
-        <div className="mt-8 border-t border-zinc-200">
-          {comparisons.slice(0, 4).map((item) => (
-            <Link
-              key={item.slug}
-              to="/blog/$slug"
-              params={{ slug: item.slug }}
-              className="group flex items-center justify-between gap-4 border-b border-zinc-200 py-6 transition-colors duration-700 ease-fluid hover:bg-zinc-50"
-            >
-              <div>
-                <h3 className="text-lg font-medium">
-                  BetterWispr vs {item.name}
-                </h3>
-                <p className="mt-2 text-sm text-zinc-600">{item.summary}</p>
-              </div>
-              <ArrowRightIcon className="size-5 shrink-0 transition-transform duration-700 ease-fluid group-hover:translate-x-1" />
-            </Link>
-          ))}
-        </div>
-      </section>
-
-      <section className="page-shell pb-24" aria-labelledby="faq-title">
+      <section className="page-shell py-24" aria-labelledby="faq-title">
         <div className="grid gap-8 md:grid-cols-[1fr_2fr]">
           <div>
-            <p className="eyebrow">Before you download</p>
+            <p className="eyebrow">Before you install</p>
             <h2 id="faq-title" className="mt-4 text-3xl tracking-tight">
               A few good questions.
             </h2>
@@ -370,9 +323,10 @@ function HomeComponent() {
           </div>
           <div>
             <p className="max-w-lg text-base text-zinc-600">
-              BetterWispr has no subscription and no account. If it saves you
-              some typing, you can support its development with a donation of
-              any amount.
+              BetterWispr has no subscription and no account. The Linux build
+              is a fork of the upstream project; if it saves you some typing,
+              you can support the original author with a donation of any
+              amount.
             </p>
             <a
               href={BUY_ME_A_COFFEE_URL}
@@ -426,7 +380,7 @@ function Tagline() {
         </span>
       ))}
       <br />
-      {"on your Mac.".split(" ").map((word, index) => (
+      {"on your machine.".split(" ").map((word, index) => (
         <span
           key={index}
           className="transition-opacity duration-700 ease-fluid"

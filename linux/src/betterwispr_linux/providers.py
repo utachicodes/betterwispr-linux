@@ -1,4 +1,4 @@
-"""Speech providers. Same contract shape as the macOS SpeechProvider:
+"""Speech providers. Same contract shape as upstream SpeechProvider:
 prepare(download=False) must never download; only an explicit download
 action may use the network; selecting an API engine is the explicit act
 that authorizes sending audio there. No engine ever falls back to another.

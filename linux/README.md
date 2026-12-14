@@ -1,22 +1,22 @@
 # BetterWispr for Linux
 
 Local dictation for Linux. This directory is the Linux build added by this
-fork; the macOS app is unchanged.
+fork.
 
 **Fork credit.** BetterWispr was created by Kartik Labhshetwar and the
-contributors of [opennookorg/betterwispr](https://github.com/opennookorg/betterwispr)
-(upstream site: [betterwispr.com](https://betterwispr.com)), under the
-Apache-2.0 license retained in this repository. This fork takes that macOS
-app as its base and adds a from-scratch Linux implementation of the same
-dictation loop: the deterministic text core (cleanup, voice commands,
-spoken numbers, vocabulary) is ported from upstream's Swift
-`BetterWisprCore` and recorded in
+contributors of [opennookorg/betterwispr](https://github.com/opennookorg/betterwispr),
+under the Apache-2.0 license retained in this repository. This fork adds a
+from-scratch Linux implementation of the dictation loop: the deterministic
+text core (cleanup, voice commands, spoken numbers, vocabulary) is ported
+from upstream's `BetterWisprCore` and recorded in
 [`docs/oss-reuse.md`](../docs/oss-reuse.md); the daemon, recorder, providers
 and delivery are new Linux-native code. Full port map and limits:
 [docs/linux-port.md](../docs/linux-port.md).
 
+![How Linux dictation works: shortcut toggle, record, on-device whisper.cpp, text cleanup, then paste or clipboard](../docs/assets/linux-dictation.svg)
+
 Status: **alpha.** What is verified today is the test suite (including the
-macOS expectations for cleanup, voice commands and spoken numbers, ported
+upstream expectations for cleanup, voice commands and spoken numbers, ported
 test for test) and CI on Ubuntu. What is not verified yet is recording from a
 real microphone on real Linux hardware, and synthetic paste on GNOME/KDE
 Wayland, which Wayland does not allow. Those are stated plainly below rather
