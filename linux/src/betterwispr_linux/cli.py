@@ -60,6 +60,14 @@ def _fail(message: str) -> int:
     return 1
 
 
+def _sweep_quiet(settings: Settings) -> None:
+    """Retention sweep that can never kill the command it rides along with."""
+    try:
+        history.sweep_history(settings.history_retention)
+    except Exception as exc:
+        print(f"BetterWispr: history retention sweep skipped: {exc}", file=sys.stderr)
+
+
 def _model_override(settings: Settings, model: str | None) -> Settings:
     if not model:
         return settings
@@ -182,6 +190,7 @@ def _cmd_transcribe_file(args, settings: Settings) -> int:
 
 def _cmd_dictate_once(settings: Settings) -> int:
     enforce_retention(settings.save_history)
+    _sweep_quiet(settings)
     manager = daemon.DictationManager(settings, entries=load_vocabulary())
     try:
         started = manager.start()
@@ -244,6 +253,7 @@ def _cmd_toggle(settings: Settings, cmd: str) -> int:
 
 def _cmd_serve(args, settings: Settings) -> int:
     enforce_retention(settings.save_history)
+    _sweep_quiet(settings)
     manager = daemon.DictationManager(settings, entries=load_vocabulary())
     if args.hotkey == "hold":
         def on_press() -> None:
@@ -309,6 +319,7 @@ def _cmd_retry(args, settings: Settings) -> int:
             history.append_entry(history.now_entry(
                 prepared.raw, prepared.text, settings.engine,
                 settings.engine_language(), prepared.vocabulary_fixes))
+            _sweep_quiet(settings)
         except OSError as exc:
             print(f"BetterWispr: delivered, but history could not be saved: {exc}",
                   file=sys.stderr)
@@ -327,6 +338,9 @@ def _cmd_history(args) -> int:
         FailedDictationStore().remove_all()
         print("History cleared.")
         return 0
+    from .config import load_settings as _load_settings
+
+    _sweep_quiet(_load_settings())
     entries = history.load_entries(limit=args.limit)
     for entry in reversed(entries):
         when = time.strftime("%Y-%m-%d %H:%M", time.localtime(entry.timestamp))
@@ -358,6 +372,8 @@ def _cmd_config(args, settings: Settings) -> int:
                for item in args.pairs):
             # Turning history off deletes kept failed recordings too.
             FailedDictationStore().remove_all()
+        if any(item.partition("=")[0] == "history_retention" for item in args.pairs):
+            _sweep_quiet(settings)
         print(f"Saved {settings_path()}")
         return 0
     import json

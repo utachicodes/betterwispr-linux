@@ -48,7 +48,7 @@ Status: **alpha.** The text core is ported from upstream and covered by tests an
 ## Privacy
 
 - Default transcription is on-device. Nothing is downloaded except by the explicit `download-model` command, and loading an installed model never touches the network.
-- Settings and vocabulary live in `~/.config/betterwispr-linux/`; history and models in `~/.local/share/betterwispr-linux/` (history file mode 0600, not encrypted). History can be turned off or cleared.
+- Settings and vocabulary live in `~/.config/betterwispr-linux/`; history and models in `~/.local/share/betterwispr-linux/` (history file mode 0600, not encrypted). History can be turned off, cleared, or bounded with the `history_retention` setting (forever, latest 100, 3 days, 2 weeks or 3 months); age-based pruning refuses to act while the system clock looks untrusted.
 - API keys are never stored in settings. The API engine reads the key from the environment variable named in settings, and sends audio only to your configured endpoint, only when you selected that engine.
 - Recordings are temporary and deleted after each dictation. If transcription fails, the recording is kept privately (bounded: 20 files, 7 days, 1 GB) while history is on, so `betterwispr-linux retry` can transcribe it later with the currently selected engine. Cancelled sessions are never delivered.
 

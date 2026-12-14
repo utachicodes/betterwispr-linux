@@ -177,6 +177,11 @@ class DictationManager:
             except OSError as exc:
                 # A history failure must not lose the dictation itself.
                 history_error = f"could not save history: {exc}"
+            else:
+                try:
+                    _history.sweep_history(self.settings.history_retention)
+                except Exception:
+                    pass  # a sweep failure must never lose delivery
         try:
             outcome = self._deliver(prepared.text, window)
         except (_output.OutputError, OSError) as exc:

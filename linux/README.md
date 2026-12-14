@@ -85,7 +85,8 @@ press Enter. Files: `betterwispr-linux transcribe-file recording.wav`
 `betterwispr-linux config show` prints them; `config set KEY=VALUE` changes
 them. File: `~/.config/betterwispr-linux/settings.json` (XDG). Defaults:
 on-device `whisper-cpp`, multilingual `base` model, automatic language,
-light cleanup, spoken numbers as digits, history on. Vocabulary goes in
+light cleanup, spoken numbers as digits, history on (retention:
+`forever`, `latest100`, `threeDays`, `twoWeeks` or `threeMonths`). Vocabulary goes in
 `~/.config/betterwispr-linux/vocabulary.json` as
 `[{"phrase": "better whisper", "replacement": "BetterWispr"}]`.
 
