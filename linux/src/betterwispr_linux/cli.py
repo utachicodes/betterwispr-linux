@@ -15,7 +15,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import audio, cleaner, daemon, history, hotkey, meeting_capture, output, pipeline, providers
+from . import audio, calendar_match, cleaner, daemon, dashboard, diarize, history, hotkey, meeting_capture, meeting_notes, output, pipeline, portal_hold, providers, system_checks, tray
 from .meetings import Meeting, MeetingSegment, MeetingStore
 from .failed import FailedDictationStore, enforce_retention
 from .config import (
@@ -24,10 +24,14 @@ from .config import (
     data_dir,
     load_settings,
     load_vocabulary,
+    load_writing_modes,
     save_settings,
+    save_writing_modes,
     settings_path,
     state_dir,
 )
+from .modes import CLEANUP_LEVELS as MODE_CLEANUP_LEVELS, WritingMode
+from .styles import TONES
 from .providers import MODEL_CATALOG, SpeechError
 from .vocabulary import VocabularyEntry, apply as vocabulary_apply, hints
 
@@ -49,6 +53,10 @@ Commands:
   meeting [--title T] [--system-audio]  Record a meeting, transcribe it, save it
   config show                Print settings
   config set KEY=VALUE ...   Change settings (api keys are never stored here)
+  modes list|add|remove|enable|disable  Manage writing modes (trigger words, cleanup, tone)
+  meetings list|show|notes|ask|rename|assign|merge|rename-speaker|split|diarize|calendar|delete  Work on saved meetings
+  dashboard [--port N]         Read-only local web view of saved meetings (loopback only)
+  tray                         Desktop tray icon (needs PyGObject/AppIndicator)
   setup                      Write the systemd user unit and .desktop entries
 
 Engines: whisper-cpp (default, local), faster-whisper (local, optional pip
@@ -146,7 +154,27 @@ def _cmd_doctor(settings: Settings) -> int:
         line(True, f"Daemon socket dir writable: {socket_dir}")
     except OSError as exc:
         line(False, f"Daemon socket dir writable: {socket_dir}", str(exc))
-    print("info    Hold-to-talk (evdev) is optional and off by default; see docs/linux-port.md.")
+    def optional(ok: bool, label: str, remedy: str = "") -> None:
+        # Optional upgrades never fail doctor; they are reported with remedies.
+        print(f"{'ok      ' if ok else 'info    '}{label}" + ("" if ok else f"\n        {remedy}"))
+
+    devices = system_checks.readable_input_devices()
+    grouped = system_checks.in_input_group()
+    optional(bool(devices), "Evdev hold-to-talk: readable input device"
+             if devices else "Evdev hold-to-talk: no readable /dev/input/event* device",
+             "Join the `input` group and re-login, or install the uaccess udev rule "
+             "(see system_checks.UDEV_RULE in docs/linux-port.md). The toggle "
+             "shortcut needs neither.")
+    if devices and not grouped:
+        print("info    (readable via ACL/uaccess rather than the input group; hold-to-talk can work)")
+    portal = system_checks.portal_status()
+    optional(portal["ready"], "GlobalShortcuts portal (hold-to-talk without evdev)"
+             if portal["ready"] else "GlobalShortcuts portal: not usable here",
+             "; ".join(portal["missing"]))
+    notify = system_checks.notify_status()
+    optional(notify["ready"], "Desktop notifications (notify-send)" if notify["ready"]
+             else "Desktop notifications: notify-send not found",
+             "; ".join(notify["missing"]))
     if problems:
         print(f"\ndoctor: {problems} problem(s). Dictation needs a recorder, a ready engine and a clipboard tool.")
         return 1
@@ -178,14 +206,8 @@ def _cmd_transcribe_file(args, settings: Settings) -> int:
     if args.raw:
         print(raw)
     else:
-        prepared = pipeline.prepare(
-            raw,
-            language=settings.engine_language(),
-            entries=entries,
-            cleanup=args.cleanup or settings.cleanup,
-            digits=settings.digits,
-            email_layout=settings.email_layout,
-        )
+        prepared = pipeline.prepare_with_settings(
+            raw, settings, entries, cleanup=args.cleanup or None)
         print(prepared.text)
     print(f"Completed in {time.monotonic() - started:.1f}s.", file=sys.stderr)
     return 0
@@ -258,7 +280,7 @@ def _cmd_serve(args, settings: Settings) -> int:
     enforce_retention(settings.save_history)
     _sweep_quiet(settings)
     manager = daemon.DictationManager(settings, entries=load_vocabulary())
-    if args.hotkey == "hold":
+    if args.hotkey in ("hold", "portal"):
         def on_press() -> None:
             manager.start()
 
@@ -268,13 +290,20 @@ def _cmd_serve(args, settings: Settings) -> int:
 
         def watch() -> None:
             try:
-                hotkey.listen_hold(settings.hotkey_key, on_press, on_release)
-            except hotkey.HotkeyError as exc:
+                if args.hotkey == "portal":
+                    portal_hold.listen_hold_portal(
+                        portal_hold.DEFAULT_SHORTCUT_ID, on_press, on_release)
+                else:
+                    hotkey.listen_hold(settings.hotkey_key, on_press, on_release)
+            except (hotkey.HotkeyError, portal_hold.PortalHoldError) as exc:
                 print(f"BetterWispr: hold-to-talk disabled: {exc}", file=sys.stderr)
 
         import threading
         threading.Thread(target=watch, daemon=True).start()
-        print(f"Hold-to-talk on {settings.hotkey_key} (needs /dev/input access).", file=sys.stderr)
+        if args.hotkey == "portal":
+            print("Hold-to-talk via the GlobalShortcuts portal (approve the shortcut in your compositor).", file=sys.stderr)
+        else:
+            print(f"Hold-to-talk on {settings.hotkey_key} (needs /dev/input access).", file=sys.stderr)
     try:
         daemon.serve(manager)
     except KeyboardInterrupt:
@@ -452,10 +481,7 @@ def _cmd_retry(args, settings: Settings) -> int:
             target, settings.engine_language(), hints(entries))
     except (SpeechError, OSError, RuntimeError) as exc:
         return _fail(str(exc))
-    prepared = pipeline.prepare(
-        raw, language=settings.engine_language(), entries=entries,
-        cleanup=settings.cleanup, digits=settings.digits,
-        email_layout=settings.email_layout)
+    prepared = pipeline.prepare_with_settings(raw, settings, entries)
     if not prepared.text.strip():
         return _fail("Nothing was transcribed. The kept recording stays for another try.")
     try:
@@ -498,6 +524,196 @@ def _cmd_history(args) -> int:
     if not entries:
         print("No dictations saved.")
     return 0
+
+
+def _cmd_modes(args) -> int:
+    modes = load_writing_modes()
+    if args.action == "list":
+        if not modes:
+            print("No writing modes. Add one with: modes add NAME [--trigger WORD ...]")
+            return 0
+        for mode in modes:
+            triggers = ", ".join(mode.trigger_words) or "-"
+            state = "on" if mode.is_enabled else "off"
+            print(f"{mode.name} [{state}] triggers: {triggers} cleanup: {mode.cleanup or 'inherit'} tone: {mode.tone or 'inherit'}")
+        return 0
+    if args.action == "add":
+        if args.cleanup and args.cleanup not in MODE_CLEANUP_LEVELS:
+            return _fail(f"--cleanup must be one of {', '.join(MODE_CLEANUP_LEVELS)}")
+        if args.tone and args.tone not in TONES:
+            return _fail(f"--tone must be one of {', '.join(TONES)}")
+        mode = WritingMode(
+            name=args.name,
+            is_enabled=not args.disabled,
+            apps=args.app or [],
+            websites=args.website or [],
+            trigger_words=args.trigger or [],
+            cleanup=args.cleanup,
+            tone=args.tone,
+            instructions=(args.instructions or "")[: WritingMode.INSTRUCTION_LIMIT],
+        )
+        modes.append(mode)
+        save_writing_modes(modes)
+        print(f"Added writing mode {mode.name!r}.")
+        return 0
+    target = args.name or ""
+    found = [m for m in modes if m.name == target or m.id == target]
+    if not found:
+        return _fail(f"No writing mode named or identified {target!r}.")
+    if args.action == "remove":
+        modes = [m for m in modes if m not in found]
+        save_writing_modes(modes)
+        print(f"Removed {len(found)} writing mode(s).")
+        return 0
+    for mode in found:
+        mode.is_enabled = args.action == "enable"
+    save_writing_modes(modes)
+    print(f"{'Enabled' if args.action == 'enable' else 'Disabled'} {len(found)} writing mode(s).")
+    return 0
+
+
+def _cmd_meetings(args, settings: Settings) -> int:
+    store = MeetingStore()
+    action = args.action
+    if action == "list":
+        meetings, unreadable = store.load()
+        if unreadable:
+            print(f"BetterWispr: {len(unreadable)} saved meeting(s) could not be read and were left untouched.", file=sys.stderr)
+        if not meetings:
+            print("No saved meetings.")
+            return 0
+        for meeting in meetings:
+            speakers = ", ".join(
+                meeting.participant_names.get(p, "").strip() or f"Speaker {p}"
+                for p in meeting.participants)
+            print(f"{meeting.id}  {meeting.display_title!r}  {len(meeting.segments)} segment(s)"
+                  + (f"  speakers: {speakers}" if speakers else ""))
+        return 0
+
+    def load_one() -> Meeting | None:
+        meeting = store.get(args.meeting_id or "")
+        if meeting is None:
+            print(f"BetterWispr: no readable meeting {args.meeting_id!r}.", file=sys.stderr)
+        return meeting
+
+    def save(meeting: Meeting) -> int:
+        try:
+            store.save(meeting)
+        except OSError as exc:
+            return _fail(f"could not save the meeting: {exc}")
+        return 0
+
+    def segment_of(meeting: Meeting, ref: str):
+        ref = ref or ""
+        for segment in meeting.segments:
+            if segment.id.upper() == ref.upper():
+                return segment
+        try:
+            index = int(ref)
+        except ValueError:
+            return None
+        return meeting.segments[index] if 0 <= index < len(meeting.segments) else None
+
+    if action == "delete":
+        meeting = load_one()
+        if meeting is None:
+            return 1
+        store.delete(meeting.id)
+        print(f"Deleted meeting {meeting.id}.")
+        return 0
+
+    meeting = load_one()
+    if meeting is None:
+        return 1
+    if action == "show":
+        print(meeting.markdown)
+        return 0
+    if action == "rename":
+        meeting.title = " ".join(args.rest).strip()
+        return save(meeting)
+    if action == "assign":
+        if len(args.rest) < 2:
+            return _fail("usage: meetings assign ID SEGMENT PARTICIPANT (- = plain Me/Them)")
+        segment = segment_of(meeting, args.rest[0])
+        if segment is None:
+            return _fail(f"no segment {args.rest[0]!r} in this meeting")
+        participant = None if args.rest[1] in ("-", "none") else int(args.rest[1])
+        segment.participant = participant
+        return save(meeting)
+    if action == "merge":
+        if len(args.rest) < 2:
+            return _fail("usage: meetings merge ID SOURCE TARGET")
+        meeting.merge_participant(int(args.rest[0]), int(args.rest[1]))
+        return save(meeting)
+    if action == "rename-speaker":
+        if len(args.rest) < 2:
+            return _fail("usage: meetings rename-speaker ID NUMBER NAME WORDS...")
+        meeting.rename_participant(int(args.rest[0]), " ".join(args.rest[1:]))
+        return save(meeting)
+    if action == "split":
+        if len(args.rest) < 2:
+            return _fail("usage: meetings split ID SEGMENT AFTER_WORDS")
+        segment = segment_of(meeting, args.rest[0])
+        if segment is None:
+            return _fail(f"no segment {args.rest[0]!r} in this meeting")
+        if meeting.split_segment(segment.id, int(args.rest[1])) is None:
+            return _fail("split point must be inside the segment's words")
+        return save(meeting)
+    if action == "diarize":
+        try:
+            turns = diarize.parse_turns(Path(args.file).read_text(encoding="utf-8"), meeting)
+        except (OSError, ValueError) as exc:
+            return _fail(str(exc))
+        mapping = diarize.assign_voices(meeting, turns, my_voice=args.my_voice or None)
+        code = save(meeting)
+        if code == 0:
+            for voice in sorted(mapping):
+                label = '"Me"' if mapping[voice] is None else f"Speaker {mapping[voice]}"
+                print(f"Voice {voice!r} -> {label}")
+        return code
+    if action == "calendar":
+        try:
+            text = Path(args.file).read_text(encoding="utf-8")
+        except OSError as exc:
+            return _fail(str(exc))
+        event = calendar_match.apply_event(meeting, text, overwrite_title=args.overwrite_title)
+        if event is None:
+            return _fail("no calendar event matches this meeting's recording window")
+        code = save(meeting)
+        if code == 0:
+            print(f"Matched calendar event {event['title']!r}.")
+        return code
+    if action in ("notes", "ask"):
+        transport = meeting_notes.transport_for_notes(settings)
+        if transport is None:
+            return _fail(
+                "no notes endpoint configured; set notes_endpoint/notes_model "
+                "(or polish_endpoint/polish_model) with `config set`")
+        model_name = settings.notes_model or settings.polish_model
+        try:
+            if action == "notes":
+                title, summary = meeting_notes.generate_notes(
+                    meeting, transport, model_name=model_name)
+                if title and not meeting.title.strip():
+                    meeting.title = title
+                meeting.summary = summary
+                code = save(meeting)
+                if code == 0:
+                    print(meeting.markdown)
+                return code
+            question = " ".join(args.rest).strip()
+            answer = meeting_notes.ask_question(question, [meeting], transport, model_name=model_name)
+            meeting_notes.append_exchange(meeting, question, answer)
+            code = save(meeting)
+            if code == 0:
+                print(answer["text"])
+                for citation in answer["citations"]:
+                    line = citation["line"]
+                    print(f"  [{citation['number']}] {line['label']}: {line['text']}")
+            return code
+        except meeting_notes.NotesError as exc:
+            return _fail(str(exc))
+    return _fail(f"unknown meetings action {action!r}")
 
 
 def _cmd_config(args, settings: Settings) -> int:
@@ -575,6 +791,12 @@ def _cmd_setup(args) -> int:
         (data_dir() / "applications" / "org.betterwispr.linux.desktop", desktop),
         (config_dir() / "autostart" / "org.betterwispr.linux.desktop", desktop),
     ]
+    icon_source = Path(__file__).with_name("betterwispr-linux.svg")
+    if icon_source.is_file():
+        targets.append((
+            data_dir() / "icons" / "hicolor" / "scalable" / "apps" / "betterwispr-linux.svg",
+            icon_source.read_text(encoding="utf-8"),
+        ))
     for path, content in targets:
         if args.dry_run:
             print(f"--- {path}\n{content}")
@@ -612,8 +834,8 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("retry", help="transcribe the newest kept failed dictation, or PATH")
     p.add_argument("path", nargs="?")
     p = sub.add_parser("serve", help="run the dictation daemon")
-    p.add_argument("--hotkey", choices=("toggle", "hold"), default="toggle",
-                   help="toggle: desktop shortcut runs `toggle`. hold: evdev key (needs input group)")
+    p.add_argument("--hotkey", choices=("toggle", "hold", "portal"), default="toggle",
+                   help="toggle: desktop shortcut runs `toggle`. hold: evdev key (needs input group). portal: GlobalShortcuts portal (needs a compositor backend)")
     sub.add_parser("toggle", help="start, or stop and deliver. Bind a desktop shortcut to this")
     sub.add_parser("mcp", help="serve saved meetings over MCP (stdio); needs config set mcp_server=true")
     p = sub.add_parser("meeting", help="record a meeting, transcribe it, and save it")
@@ -630,6 +852,36 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("config", help="show or change settings")
     p.add_argument("action", choices=("show", "set"), nargs="?", default="show")
     p.add_argument("pairs", nargs="*", help="KEY=VALUE pairs for set")
+
+    pm = sub.add_parser("modes", help="list or change writing modes")
+    pm.add_argument("action", choices=("list", "add", "remove", "enable", "disable"), nargs="?", default="list")
+    pm.add_argument("name", nargs="?", help="mode name (add/remove/enable/disable)")
+    pm.add_argument("--trigger", action="append", help="spoken trigger word (repeatable)")
+    pm.add_argument("--app", action="append", help="desktop app id this mode applies to (repeatable)")
+    pm.add_argument("--website", action="append", help="website host/path this mode applies to (repeatable)")
+    pm.add_argument("--cleanup", choices=MODE_CLEANUP_LEVELS)
+    pm.add_argument("--tone", choices=TONES)
+    pm.add_argument("--instructions", help="extra Medium polish instructions")
+    pm.add_argument("--disabled", action="store_true", help="create disabled")
+
+    pmt = sub.add_parser("meetings", help="work on saved meetings")
+    pmt.add_argument("action", choices=("list", "show", "notes", "ask", "rename", "assign",
+                                        "merge", "rename-speaker", "split", "diarize",
+                                        "calendar", "delete"), nargs="?", default="list")
+    pmt.add_argument("meeting_id", nargs="?", help="meeting id (from `meetings list`)")
+    pmt.add_argument("rest", nargs="*", help="action arguments: title words (rename), "
+                   "SEGMENT PARTICIPANT (assign; PARTICIPANT=- means plain Me/Them), "
+                   "SOURCE TARGET (merge), NUMBER NAME... (rename-speaker), "
+                   "SEGMENT AFTER_WORDS (split), question words (ask)")
+    pmt.add_argument("--file", help="turns JSON (diarize) or .ics file (calendar)")
+    pmt.add_argument("--my-voice", help="voice label that is you (diarize)")
+    pmt.add_argument("--overwrite-title", action="store_true", help="replace the meeting title (calendar)")
+
+    p = sub.add_parser("dashboard", help="read-only local web view of saved meetings (loopback only)")
+    p.add_argument("--host", default="127.0.0.1")
+    p.add_argument("--port", type=int, default=8765)
+
+    sub.add_parser("tray", help="desktop tray icon (needs PyGObject/AppIndicator)")
 
     p = sub.add_parser("setup", help="write systemd user unit and .desktop entries")
     p.add_argument("--dry-run", action="store_true")
@@ -685,6 +937,22 @@ def main(argv: list[str] | None = None) -> int:
         from .mcp import MCPServer
 
         MCPServer().serve_stdio()
+        return 0
+    if args.command == "modes":
+        return _cmd_modes(args)
+    if args.command == "meetings":
+        return _cmd_meetings(args, settings)
+    if args.command == "dashboard":
+        try:
+            dashboard.serve(args.host, args.port)
+        except (ValueError, OSError) as exc:
+            return _fail(str(exc))
+        return 0
+    if args.command == "tray":
+        try:
+            tray.run_tray()
+        except tray.TrayUnavailable as exc:
+            return _fail(str(exc))
         return 0
     if args.command == "config":
         return _cmd_config(args, settings)

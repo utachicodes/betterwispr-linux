@@ -15,6 +15,9 @@ APP_HOME="$DATA_HOME/betterwispr-linux/app"
 BIN_DIR="$HOME/.local/bin"
 
 mkdir -p "$APP_HOME" "$BIN_DIR"
+ICON_DIR="$DATA_HOME/icons/hicolor/scalable/apps"
+mkdir -p "$ICON_DIR"
+cp "$SCRIPT_DIR/../packaging/betterwispr-linux.svg" "$ICON_DIR/betterwispr-linux.svg"
 rm -rf "$APP_HOME/betterwispr_linux"
 cp -R "$SRC" "$APP_HOME/betterwispr_linux"
 

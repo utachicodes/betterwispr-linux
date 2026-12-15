@@ -12,16 +12,19 @@ The default directory differs (XDG data
 `betterwispr-linux/Meetings` instead of the upstream app-support path);
 `MeetingStore(directory=...)` can point anywhere.
 
-Deviations: markdown dates use fixed English long/shortened formatting
-(upstream uses the current locale); `askThread` is carried opaquely
-(never rendered by MCP); speaker-management mutations the MCP server
-does not need (assign/merge/number/grouping) are not ported.
+Deviations: markdown dates follow a small set of locales (en/de/fr/es/
+pt/it patterns with localized month names via the C locale database)
+instead of the full ICU locale machinery upstream uses; `askThread`
+is carried opaquely in the store and only appended to by the Ask
+feature (`meeting_notes.py`), never rendered by MCP.
 """
 
 from __future__ import annotations
 
+import calendar as _calendar
 import hashlib
 import json
+import locale as _locale
 import math
 import os
 import time
@@ -249,14 +252,82 @@ def one_line(text: str) -> str:
     return " ".join(parts)
 
 
-def _format_long_date(unix_ts: float) -> str:
+def _lang_prefix(locale_name: str | None) -> str:
+    raw = locale_name or os.environ.get("BETTERWISPR_LOCALE") or ""
+    if not raw:
+        try:
+            raw = _locale.getlocale()[0] or ""
+        except Exception:
+            raw = ""
+    return raw.replace("-", "_").split(".")[0].split("@")[0].lower()[:2] or "en"
+
+
+def _localized_months(prefix: str) -> tuple[list[str], list[str]]:
+    """Localized (month name, month abbreviation) lists via the C locale
+    database when available; English otherwise. The process locale is
+    restored afterwards, so callers are unaffected."""
+    candidates = []
+    for cand in (os.environ.get("BETTERWISPR_LOCALE"), prefix, f"{prefix}_US", f"{prefix}_GB"):
+        if cand and cand not in candidates:
+            candidates.append(cand)
+    previous = None
+    try:
+        previous = _locale.setlocale(_locale.LC_TIME)
+        for cand in candidates:
+            try:
+                _locale.setlocale(_locale.LC_TIME, cand)
+                break
+            except _locale.Error:
+                continue
+        names = [str(_calendar.month_name[i]) for i in range(1, 13)]
+        abbrs = [str(_calendar.month_abbr[i]) for i in range(1, 13)]
+        return names, abbrs
+    except Exception:
+        abbr = [m[:3] for m in MONTHS]
+        return list(MONTHS), abbr
+    finally:
+        if previous is not None:
+            try:
+                _locale.setlocale(_locale.LC_TIME, previous)
+            except _locale.Error:
+                pass
+
+
+def _format_long_date(unix_ts: float, locale_name: str | None = None) -> str:
+    """Upstream `Date.formatted(date: .long, time: .shortened)` for the
+    locales in `_LONG_PATTERNS`; other locales use the English pattern
+    with localized month names when the C locale database has them."""
     tm = time.localtime(unix_ts)
+    prefix = _lang_prefix(locale_name)
+    names, _abbrs = _localized_months(prefix)
+    month = names[tm.tm_mon - 1]
     hour12 = tm.tm_hour % 12 or 12
     ampm = "AM" if tm.tm_hour < 12 else "PM"
+    if prefix == "de":
+        return f"{tm.tm_mday}. {month} {tm.tm_year} um {tm.tm_hour}:{tm.tm_min:02d}"
+    if prefix == "fr":
+        return f"{tm.tm_mday} {month} {tm.tm_year} \u00e0 {tm.tm_hour}:{tm.tm_min:02d}"
+    if prefix in ("es", "pt"):
+        return f"{tm.tm_mday} de {month} de {tm.tm_year} a las {tm.tm_hour}:{tm.tm_min:02d}"
+    if prefix == "it":
+        return f"{tm.tm_mday} {month} {tm.tm_year} alle {tm.tm_hour}:{tm.tm_min:02d}"
     return (
-        f"{MONTHS[tm.tm_mon - 1]} {tm.tm_mday}, {tm.tm_year} "
+        f"{month} {tm.tm_mday}, {tm.tm_year} "
         f"at {hour12}:{tm.tm_min:02d} {ampm}"
     )
+
+
+def _format_abbreviated_date(unix_ts: float, locale_name: str | None = None) -> str:
+    """Upstream `Date.formatted(date: .abbreviated, time: .shortened)`."""
+    tm = time.localtime(unix_ts)
+    prefix = _lang_prefix(locale_name)
+    _names, abbrs = _localized_months(prefix)
+    month = abbrs[tm.tm_mon - 1]
+    if prefix == "en":
+        hour12 = tm.tm_hour % 12 or 12
+        ampm = "AM" if tm.tm_hour < 12 else "PM"
+        return f"{month} {tm.tm_mday}, {tm.tm_year}, {hour12}:{tm.tm_min:02d} {ampm}"
+    return f"{tm.tm_mday} {month} {tm.tm_year}, {tm.tm_hour}:{tm.tm_min:02d}"
 
 
 @dataclass
@@ -292,6 +363,108 @@ class Meeting:
         return sorted({s.participant for s in self.segments if s.participant is not None})
 
     @property
+    def named_participants(self) -> set[int]:
+        return {
+            n for n, name in (self.participant_names or {}).items()
+            if name.strip()
+        }
+
+    @property
+    def next_participant(self) -> int:
+        used = set(self.participants) | self.named_participants
+        number = 1
+        while number in used:
+            number += 1
+        return number
+
+    @staticmethod
+    def _name_key(name: str) -> str:
+        return name.strip().lower()
+
+    @property
+    def unused_attendees(self) -> list[str]:
+        taken = {self._name_key(n) for n in (self.participant_names or {}).values()}
+        result = []
+        for attendee in self.attendees or []:
+            key = self._name_key(attendee)
+            if key and key not in taken:
+                result.append(attendee)
+                taken.add(key)
+        return result
+
+    @property
+    def has_content(self) -> bool:
+        return any(s.text for s in self.segments) or bool(self.notes.strip())
+
+    def assign_segment(self, segment_id: str, participant: int | None) -> bool:
+        """Moves a line to another voice, or back to plain Me/Them (None)."""
+        for segment in self.segments:
+            if segment.id.upper() == str(segment_id).upper():
+                segment.participant = participant
+                return True
+        return False
+
+    def number_speakers(self, speakers: dict[str, int]) -> None:
+        wanted = {str(k).upper(): v for k, v in speakers.items()}
+        for segment in self.segments:
+            if segment.id.upper() in wanted:
+                segment.participant = wanted[segment.id.upper()]
+
+    def merge_participant(self, source: int, target: int) -> None:
+        """Relabels every line of one voice as another, keeping the
+        source's name when the target has none (upstream semantics)."""
+        if source == target:
+            return
+        for segment in self.segments:
+            if segment.participant == source:
+                segment.participant = target
+        if self.participant_names is None:
+            return
+        names = dict(self.participant_names)
+        name = names.pop(source, None)
+        if name is not None and not (names.get(target) or "").strip():
+            names[target] = name
+        self.participant_names = names
+
+    def rename_participant(self, participant: int, name: str) -> None:
+        """Names a voice; a blank name clears it (upstream UI writes
+        names through `participantNames`, blank meaning unnamed)."""
+        names = dict(self.participant_names or {})
+        cleaned = name.strip()
+        if cleaned:
+            names[participant] = cleaned
+        else:
+            names.pop(participant, None)
+        self.participant_names = names or None
+
+    def split_segment(self, segment_id: str, after_words: int) -> MeetingSegment | None:
+        """Splits a line after `after_words` words into two consecutive
+        segments (same voice, proportional start/duration). Returns the
+        new second segment, or None when the split point is invalid."""
+        for index, segment in enumerate(self.segments):
+            if segment.id.upper() != str(segment_id).upper():
+                continue
+            words = segment.text.split()
+            if not (0 < after_words < len(words)) or not segment.text.strip():
+                return None
+            first_text = " ".join(words[:after_words])
+            rest_text = " ".join(words[after_words:])
+            share = len(first_text) / max(1, len(segment.text))
+            first_duration = segment.duration * share
+            second = MeetingSegment(
+                speaker=segment.speaker,
+                start=segment.start + first_duration,
+                duration=max(0.0, segment.duration - first_duration),
+                text=rest_text, raw_text=segment.raw_text,
+                participant=segment.participant,
+            )
+            segment.text = first_text
+            segment.duration = first_duration
+            self.segments.insert(index + 1, second)
+            return second
+        return None
+
+    @property
     def transcript_segments(self) -> list[MeetingSegment]:
         return removing_echoes(self.segments)
 
@@ -317,7 +490,10 @@ class Meeting:
 
     @property
     def markdown(self) -> str:
-        blocks = [f"# {self.display_title}", _format_long_date(self.created_at)]
+        return self.render_markdown()
+
+    def render_markdown(self, locale_name: str | None = None) -> str:
+        blocks = [f"# {self.display_title}", _format_long_date(self.created_at, locale_name)]
         if self.summary is not None:
             summary = self.summary
             if summary.overview:
@@ -647,6 +823,21 @@ class MeetingStore:
             pass
         tmp.replace(url)
         return url
+
+    def get(self, meeting_id: str) -> Meeting | None:
+        """Loads one meeting by id, or None when absent/unreadable."""
+        url = self.url_for(meeting_id)
+        try:
+            wrapper = json.loads(
+                url.read_text(encoding="utf-8"), parse_constant=_reject_constant)
+            if not isinstance(wrapper, dict) or wrapper.get("version") != 1:
+                return None
+            return Meeting.from_dict(wrapper["meeting"])
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
+            return None
+
+    # `save` is the update path: it rewrites the meeting's own file atomically.
+    update = save
 
     def delete(self, meeting_id: str) -> None:
         self.url_for(meeting_id).unlink(missing_ok=True)

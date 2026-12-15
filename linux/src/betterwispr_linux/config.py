@@ -12,10 +12,14 @@ import sys
 from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 
+from .modes import WritingMode
+from .styles import TONES
 from .vocabulary import VocabularyEntry
 
 ENGINES = ("whisper-cpp", "faster-whisper", "api")
-CLEANUP_LEVELS = ("none", "light")
+CLEANUP_LEVELS = ("none", "light", "medium")
+FORMAT_CATEGORIES = ("other", "email", "work", "personal", "aiPrompts", "documents")
+CHINESE_SCRIPTS = ("", "simplified", "traditional")
 PASTE_MODES = ("auto", "clipboard", "type")
 
 
@@ -79,7 +83,19 @@ class Settings:
     api_model: str = "whisper-1"
     api_key_env: str = "OPENAI_API_KEY"
     language: str = "auto"  # "auto" or a language code such as "en"
-    cleanup: str = "light"  # "none" (trim only) or "light"
+    cleanup: str = "light"  # "none" (trim only), "light", or "medium" (LLM polish)
+    style_personal: str = "formal"  # formal | casual | veryCasual | excited
+    style_work: str = "formal"
+    style_email: str = "formal"
+    style_other: str = "formal"
+    chinese_script: str = ""  # "" (off) | "simplified" | "traditional"
+    format_category: str = "other"  # Dictate-and-format category; "other" has no format rules
+    polish_endpoint: str = ""  # OpenAI-compatible endpoint for Medium cleanup; empty = Medium unavailable
+    polish_model: str = ""
+    polish_key_env: str = "OPENAI_API_KEY"
+    notes_endpoint: str = ""  # Meeting-notes/Ask endpoint; empty falls back to the polish endpoint
+    notes_model: str = ""
+    notes_key_env: str = ""  # empty falls back to polish_key_env
     digits: bool = True  # write spoken numbers as digits
     email_layout: bool = True  # lay out spoken "write an email to …" requests
     paste_mode: str = "auto"  # auto | clipboard | type
@@ -98,6 +114,14 @@ class Settings:
             errors.append(f"engine must be one of {', '.join(ENGINES)}")
         if self.cleanup not in CLEANUP_LEVELS:
             errors.append(f"cleanup must be one of {', '.join(CLEANUP_LEVELS)}")
+        for name in ("style_personal", "style_work", "style_email", "style_other"):
+            if getattr(self, name) not in TONES:
+                errors.append(f"{name} must be one of {', '.join(TONES)}")
+        if self.chinese_script not in CHINESE_SCRIPTS:
+            choices = ", ".join(c or "(empty)" for c in CHINESE_SCRIPTS)
+            errors.append(f"chinese_script must be one of {choices}")
+        if self.format_category not in FORMAT_CATEGORIES:
+            errors.append(f"format_category must be one of {', '.join(FORMAT_CATEGORIES)}")
         if self.paste_mode not in PASTE_MODES:
             errors.append(f"paste_mode must be one of {', '.join(PASTE_MODES)}")
         if self.history_retention not in (
@@ -199,6 +223,40 @@ def save_vocabulary(entries: list[VocabularyEntry], path: Path | None = None) ->
         for e in entries
     ]
     tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    try:
+        os.chmod(tmp, 0o600)
+    except OSError:
+        pass
+    tmp.replace(path)
+    return path
+
+
+def writing_modes_path() -> Path:
+    return config_dir() / "writing_modes.json"
+
+
+def load_writing_modes(path: Path | None = None) -> list[WritingMode]:
+    path = path or writing_modes_path()
+    if not path.is_file():
+        return []
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        print(f"betterwispr-linux: warning: {path} is unreadable; ignoring "
+              "writing modes (the file is left untouched).", file=sys.stderr)
+        return []
+    if not isinstance(raw, list):
+        return []
+    return [WritingMode.from_dict(item) for item in raw if isinstance(item, dict)]
+
+
+def save_writing_modes(modes: list[WritingMode], path: Path | None = None) -> Path:
+    """Atomically writes the writing-modes file (0600), like vocabulary."""
+    path = path or writing_modes_path()
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    tmp = path.with_name(path.name + f".tmp{os.getpid()}")
+    payload = json.dumps([m.to_dict() for m in modes], ensure_ascii=False, indent=2)
+    tmp.write_text(payload + "\n", encoding="utf-8")
     try:
         os.chmod(tmp, 0o600)
     except OSError:

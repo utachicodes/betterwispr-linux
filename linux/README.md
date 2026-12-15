@@ -53,7 +53,11 @@ That copies the app into your data dir and puts `betterwispr-linux` in
 
 ```sh
 pip install --user ./linux
+# or: pipx install ./linux
 ```
+
+Either way, run `betterwispr-linux setup` afterwards for the systemd
+service, desktop entry and app icon.
 
 ## Quick start
 
@@ -87,7 +91,15 @@ them. File: `~/.config/betterwispr-linux/settings.json` (XDG). Defaults:
 on-device `whisper-cpp`, multilingual `base` model, automatic language,
 light cleanup, spoken numbers as digits, history on (retention:
 `forever`, `latest100`, `threeDays`, `twoWeeks` or `threeMonths`), meeting
-silence threshold `0.002`. Vocabulary goes in
+silence threshold `0.002`. Optional extras, all off/empty by default:
+writing tones per context (`style_personal/work/email/other` =
+`formal|casual|veryCasual|excited`), `chinese_script` (`simplified` or
+`traditional`), `format_category` for Dictate-and-format shaping, and
+the Medium/polish and meeting-notes endpoints (`polish_endpoint`,
+`polish_model`, `notes_endpoint`, `notes_model`; keys come from the
+env vars named by `polish_key_env`/`notes_key_env`, never stored).
+Writing modes (spoken trigger words, app/website rules, cleanup/tone
+overrides) are managed with `betterwispr-linux modes`. Vocabulary goes in
 `~/.config/betterwispr-linux/vocabulary.json` as
 `[{"phrase": "better whisper", "replacement": "BetterWispr"}]`.
 
@@ -96,8 +108,11 @@ press Enter (Ctrl-C cancels and saves nothing), then chunks, transcribes
 and saves the meeting. `--system-audio` also captures other apps' audio
 through the PulseAudio/PipeWire monitor source (`parecord` only) as
 "Them"; without it you get microphone-only meetings. Transcription is
-post-hoc (no live chunks), and there is no speaker separation or summary
-yet. Saved meetings can be read by MCP clients (Claude, Cursor) with
+post-hoc (no live chunks). Saved meetings can then be worked on with
+`betterwispr-linux meetings` (rename/assign/merge/split speakers, notes
+summaries and Ask through a configured endpoint, calendar naming from
+an .ics file, speaker numbering from external diarizer turns) and
+browsed read-only with `betterwispr-linux dashboard`. Saved meetings can be read by MCP clients (Claude, Cursor) with
 `betterwispr-linux mcp`, only after `config set mcp_server=true`. It is
 read-only and serves the meetings folder (recorded with the `meeting`
 command above, or copied from an upstream-format folder).

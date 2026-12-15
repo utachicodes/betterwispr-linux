@@ -21,3 +21,6 @@ betterwispr-linux = "betterwispr_linux.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+betterwispr_linux = ["*.svg"]
