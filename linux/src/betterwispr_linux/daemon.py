@@ -167,14 +167,7 @@ class DictationManager:
             recorder.discard()
             return {"state": "idle", "error": "cancelled"}
         entries = self._entries if self._entries is not None else load_vocabulary()
-        prepared = _pipeline.prepare(
-            raw,
-            language=self.settings.engine_language(),
-            entries=entries,
-            cleanup=self.settings.cleanup,
-            digits=self.settings.digits,
-            email_layout=self.settings.email_layout,
-        )
+        prepared = _pipeline.prepare_with_settings(raw, self.settings, entries)
         recorder.discard()
         if not prepared.text.strip():
             return {"state": "idle", "error": "Nothing was transcribed.", "text": ""}

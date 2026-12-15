@@ -24,10 +24,14 @@ from .config import (
     data_dir,
     load_settings,
     load_vocabulary,
+    load_writing_modes,
     save_settings,
+    save_writing_modes,
     settings_path,
     state_dir,
 )
+from .modes import CLEANUP_LEVELS as MODE_CLEANUP_LEVELS, WritingMode
+from .styles import TONES
 from .providers import MODEL_CATALOG, SpeechError
 from .vocabulary import VocabularyEntry, apply as vocabulary_apply, hints
 
@@ -49,6 +53,7 @@ Commands:
   meeting [--title T] [--system-audio]  Record a meeting, transcribe it, save it
   config show                Print settings
   config set KEY=VALUE ...   Change settings (api keys are never stored here)
+  modes list|add|remove|enable|disable  Manage writing modes (trigger words, cleanup, tone)
   setup                      Write the systemd user unit and .desktop entries
 
 Engines: whisper-cpp (default, local), faster-whisper (local, optional pip
@@ -178,14 +183,8 @@ def _cmd_transcribe_file(args, settings: Settings) -> int:
     if args.raw:
         print(raw)
     else:
-        prepared = pipeline.prepare(
-            raw,
-            language=settings.engine_language(),
-            entries=entries,
-            cleanup=args.cleanup or settings.cleanup,
-            digits=settings.digits,
-            email_layout=settings.email_layout,
-        )
+        prepared = pipeline.prepare_with_settings(
+            raw, settings, entries, cleanup=args.cleanup or None)
         print(prepared.text)
     print(f"Completed in {time.monotonic() - started:.1f}s.", file=sys.stderr)
     return 0
@@ -452,10 +451,7 @@ def _cmd_retry(args, settings: Settings) -> int:
             target, settings.engine_language(), hints(entries))
     except (SpeechError, OSError, RuntimeError) as exc:
         return _fail(str(exc))
-    prepared = pipeline.prepare(
-        raw, language=settings.engine_language(), entries=entries,
-        cleanup=settings.cleanup, digits=settings.digits,
-        email_layout=settings.email_layout)
+    prepared = pipeline.prepare_with_settings(raw, settings, entries)
     if not prepared.text.strip():
         return _fail("Nothing was transcribed. The kept recording stays for another try.")
     try:
@@ -497,6 +493,52 @@ def _cmd_history(args) -> int:
         print(f"{when}  [{entry.engine}]  {entry.text}")
     if not entries:
         print("No dictations saved.")
+    return 0
+
+
+def _cmd_modes(args) -> int:
+    modes = load_writing_modes()
+    if args.action == "list":
+        if not modes:
+            print("No writing modes. Add one with: modes add NAME [--trigger WORD ...]")
+            return 0
+        for mode in modes:
+            triggers = ", ".join(mode.trigger_words) or "-"
+            state = "on" if mode.is_enabled else "off"
+            print(f"{mode.name} [{state}] triggers: {triggers} cleanup: {mode.cleanup or 'inherit'} tone: {mode.tone or 'inherit'}")
+        return 0
+    if args.action == "add":
+        if args.cleanup and args.cleanup not in MODE_CLEANUP_LEVELS:
+            return _fail(f"--cleanup must be one of {', '.join(MODE_CLEANUP_LEVELS)}")
+        if args.tone and args.tone not in TONES:
+            return _fail(f"--tone must be one of {', '.join(TONES)}")
+        mode = WritingMode(
+            name=args.name,
+            is_enabled=not args.disabled,
+            apps=args.app or [],
+            websites=args.website or [],
+            trigger_words=args.trigger or [],
+            cleanup=args.cleanup,
+            tone=args.tone,
+            instructions=(args.instructions or "")[: WritingMode.INSTRUCTION_LIMIT],
+        )
+        modes.append(mode)
+        save_writing_modes(modes)
+        print(f"Added writing mode {mode.name!r}.")
+        return 0
+    target = args.name or ""
+    found = [m for m in modes if m.name == target or m.id == target]
+    if not found:
+        return _fail(f"No writing mode named or identified {target!r}.")
+    if args.action == "remove":
+        modes = [m for m in modes if m not in found]
+        save_writing_modes(modes)
+        print(f"Removed {len(found)} writing mode(s).")
+        return 0
+    for mode in found:
+        mode.is_enabled = args.action == "enable"
+    save_writing_modes(modes)
+    print(f"{'Enabled' if args.action == 'enable' else 'Disabled'} {len(found)} writing mode(s).")
     return 0
 
 
@@ -637,6 +679,17 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("action", choices=("show", "set"), nargs="?", default="show")
     p.add_argument("pairs", nargs="*", help="KEY=VALUE pairs for set")
 
+    pm = sub.add_parser("modes", help="list or change writing modes")
+    pm.add_argument("action", choices=("list", "add", "remove", "enable", "disable"), nargs="?", default="list")
+    pm.add_argument("name", nargs="?", help="mode name (add/remove/enable/disable)")
+    pm.add_argument("--trigger", action="append", help="spoken trigger word (repeatable)")
+    pm.add_argument("--app", action="append", help="desktop app id this mode applies to (repeatable)")
+    pm.add_argument("--website", action="append", help="website host/path this mode applies to (repeatable)")
+    pm.add_argument("--cleanup", choices=MODE_CLEANUP_LEVELS)
+    pm.add_argument("--tone", choices=TONES)
+    pm.add_argument("--instructions", help="extra Medium polish instructions")
+    pm.add_argument("--disabled", action="store_true", help="create disabled")
+
     p = sub.add_parser("setup", help="write systemd user unit and .desktop entries")
     p.add_argument("--dry-run", action="store_true")
     return parser
@@ -692,6 +745,8 @@ def main(argv: list[str] | None = None) -> int:
 
         MCPServer().serve_stdio()
         return 0
+    if args.command == "modes":
+        return _cmd_modes(args)
     if args.command == "config":
         return _cmd_config(args, settings)
     if args.command == "setup":
