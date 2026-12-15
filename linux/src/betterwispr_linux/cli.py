@@ -15,7 +15,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import audio, cleaner, daemon, history, hotkey, meeting_capture, output, pipeline, providers
+from . import audio, calendar_match, cleaner, daemon, diarize, history, hotkey, meeting_capture, meeting_notes, output, pipeline, providers
 from .meetings import Meeting, MeetingSegment, MeetingStore
 from .failed import FailedDictationStore, enforce_retention
 from .config import (
@@ -54,6 +54,7 @@ Commands:
   config show                Print settings
   config set KEY=VALUE ...   Change settings (api keys are never stored here)
   modes list|add|remove|enable|disable  Manage writing modes (trigger words, cleanup, tone)
+  meetings list|show|notes|ask|rename|assign|merge|rename-speaker|split|diarize|calendar|delete  Work on saved meetings
   setup                      Write the systemd user unit and .desktop entries
 
 Engines: whisper-cpp (default, local), faster-whisper (local, optional pip
@@ -542,6 +543,150 @@ def _cmd_modes(args) -> int:
     return 0
 
 
+def _cmd_meetings(args, settings: Settings) -> int:
+    store = MeetingStore()
+    action = args.action
+    if action == "list":
+        meetings, unreadable = store.load()
+        if unreadable:
+            print(f"BetterWispr: {len(unreadable)} saved meeting(s) could not be read and were left untouched.", file=sys.stderr)
+        if not meetings:
+            print("No saved meetings.")
+            return 0
+        for meeting in meetings:
+            speakers = ", ".join(
+                meeting.participant_names.get(p, "").strip() or f"Speaker {p}"
+                for p in meeting.participants)
+            print(f"{meeting.id}  {meeting.display_title!r}  {len(meeting.segments)} segment(s)"
+                  + (f"  speakers: {speakers}" if speakers else ""))
+        return 0
+
+    def load_one() -> Meeting | None:
+        meeting = store.get(args.meeting_id or "")
+        if meeting is None:
+            print(f"BetterWispr: no readable meeting {args.meeting_id!r}.", file=sys.stderr)
+        return meeting
+
+    def save(meeting: Meeting) -> int:
+        try:
+            store.save(meeting)
+        except OSError as exc:
+            return _fail(f"could not save the meeting: {exc}")
+        return 0
+
+    def segment_of(meeting: Meeting, ref: str):
+        ref = ref or ""
+        for segment in meeting.segments:
+            if segment.id.upper() == ref.upper():
+                return segment
+        try:
+            index = int(ref)
+        except ValueError:
+            return None
+        return meeting.segments[index] if 0 <= index < len(meeting.segments) else None
+
+    if action == "delete":
+        meeting = load_one()
+        if meeting is None:
+            return 1
+        store.delete(meeting.id)
+        print(f"Deleted meeting {meeting.id}.")
+        return 0
+
+    meeting = load_one()
+    if meeting is None:
+        return 1
+    if action == "show":
+        print(meeting.markdown)
+        return 0
+    if action == "rename":
+        meeting.title = " ".join(args.rest).strip()
+        return save(meeting)
+    if action == "assign":
+        if len(args.rest) < 2:
+            return _fail("usage: meetings assign ID SEGMENT PARTICIPANT (- = plain Me/Them)")
+        segment = segment_of(meeting, args.rest[0])
+        if segment is None:
+            return _fail(f"no segment {args.rest[0]!r} in this meeting")
+        participant = None if args.rest[1] in ("-", "none") else int(args.rest[1])
+        segment.participant = participant
+        return save(meeting)
+    if action == "merge":
+        if len(args.rest) < 2:
+            return _fail("usage: meetings merge ID SOURCE TARGET")
+        meeting.merge_participant(int(args.rest[0]), int(args.rest[1]))
+        return save(meeting)
+    if action == "rename-speaker":
+        if len(args.rest) < 2:
+            return _fail("usage: meetings rename-speaker ID NUMBER NAME WORDS...")
+        meeting.rename_participant(int(args.rest[0]), " ".join(args.rest[1:]))
+        return save(meeting)
+    if action == "split":
+        if len(args.rest) < 2:
+            return _fail("usage: meetings split ID SEGMENT AFTER_WORDS")
+        segment = segment_of(meeting, args.rest[0])
+        if segment is None:
+            return _fail(f"no segment {args.rest[0]!r} in this meeting")
+        if meeting.split_segment(segment.id, int(args.rest[1])) is None:
+            return _fail("split point must be inside the segment's words")
+        return save(meeting)
+    if action == "diarize":
+        try:
+            turns = diarize.parse_turns(Path(args.file).read_text(encoding="utf-8"), meeting)
+        except (OSError, ValueError) as exc:
+            return _fail(str(exc))
+        mapping = diarize.assign_voices(meeting, turns, my_voice=args.my_voice or None)
+        code = save(meeting)
+        if code == 0:
+            for voice in sorted(mapping):
+                label = '"Me"' if mapping[voice] is None else f"Speaker {mapping[voice]}"
+                print(f"Voice {voice!r} -> {label}")
+        return code
+    if action == "calendar":
+        try:
+            text = Path(args.file).read_text(encoding="utf-8")
+        except OSError as exc:
+            return _fail(str(exc))
+        event = calendar_match.apply_event(meeting, text, overwrite_title=args.overwrite_title)
+        if event is None:
+            return _fail("no calendar event matches this meeting's recording window")
+        code = save(meeting)
+        if code == 0:
+            print(f"Matched calendar event {event['title']!r}.")
+        return code
+    if action in ("notes", "ask"):
+        transport = meeting_notes.transport_for_notes(settings)
+        if transport is None:
+            return _fail(
+                "no notes endpoint configured; set notes_endpoint/notes_model "
+                "(or polish_endpoint/polish_model) with `config set`")
+        model_name = settings.notes_model or settings.polish_model
+        try:
+            if action == "notes":
+                title, summary = meeting_notes.generate_notes(
+                    meeting, transport, model_name=model_name)
+                if title and not meeting.title.strip():
+                    meeting.title = title
+                meeting.summary = summary
+                code = save(meeting)
+                if code == 0:
+                    print(meeting.markdown)
+                return code
+            question = " ".join(args.rest).strip()
+            answer = meeting_notes.ask_question(question, [meeting], transport, model_name=model_name)
+            meeting_notes.append_exchange(meeting, question, answer)
+            code = save(meeting)
+            if code == 0:
+                print(answer["text"])
+                for citation in answer["citations"]:
+                    line = citation["line"]
+                    print(f"  [{citation['number']}] {line['label']}: {line['text']}")
+            return code
+        except meeting_notes.NotesError as exc:
+            return _fail(str(exc))
+    return _fail(f"unknown meetings action {action!r}")
+
+
 def _cmd_config(args, settings: Settings) -> int:
     if args.action == "set":
         fields = {f.name: f.type for f in dataclasses.fields(Settings)}
@@ -690,6 +835,19 @@ def build_parser() -> argparse.ArgumentParser:
     pm.add_argument("--instructions", help="extra Medium polish instructions")
     pm.add_argument("--disabled", action="store_true", help="create disabled")
 
+    pmt = sub.add_parser("meetings", help="work on saved meetings")
+    pmt.add_argument("action", choices=("list", "show", "notes", "ask", "rename", "assign",
+                                        "merge", "rename-speaker", "split", "diarize",
+                                        "calendar", "delete"), nargs="?", default="list")
+    pmt.add_argument("meeting_id", nargs="?", help="meeting id (from `meetings list`)")
+    pmt.add_argument("rest", nargs="*", help="action arguments: title words (rename), "
+                   "SEGMENT PARTICIPANT (assign; PARTICIPANT=- means plain Me/Them), "
+                   "SOURCE TARGET (merge), NUMBER NAME... (rename-speaker), "
+                   "SEGMENT AFTER_WORDS (split), question words (ask)")
+    pmt.add_argument("--file", help="turns JSON (diarize) or .ics file (calendar)")
+    pmt.add_argument("--my-voice", help="voice label that is you (diarize)")
+    pmt.add_argument("--overwrite-title", action="store_true", help="replace the meeting title (calendar)")
+
     p = sub.add_parser("setup", help="write systemd user unit and .desktop entries")
     p.add_argument("--dry-run", action="store_true")
     return parser
@@ -747,6 +905,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.command == "modes":
         return _cmd_modes(args)
+    if args.command == "meetings":
+        return _cmd_meetings(args, settings)
     if args.command == "config":
         return _cmd_config(args, settings)
     if args.command == "setup":

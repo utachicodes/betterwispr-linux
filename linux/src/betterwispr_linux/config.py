@@ -93,6 +93,9 @@ class Settings:
     polish_endpoint: str = ""  # OpenAI-compatible endpoint for Medium cleanup; empty = Medium unavailable
     polish_model: str = ""
     polish_key_env: str = "OPENAI_API_KEY"
+    notes_endpoint: str = ""  # Meeting-notes/Ask endpoint; empty falls back to the polish endpoint
+    notes_model: str = ""
+    notes_key_env: str = ""  # empty falls back to polish_key_env
     digits: bool = True  # write spoken numbers as digits
     email_layout: bool = True  # lay out spoken "write an email to …" requests
     paste_mode: str = "auto"  # auto | clipboard | type
