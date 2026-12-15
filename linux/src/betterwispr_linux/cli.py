@@ -15,7 +15,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import audio, calendar_match, cleaner, daemon, diarize, history, hotkey, meeting_capture, meeting_notes, output, pipeline, providers
+from . import audio, calendar_match, cleaner, daemon, dashboard, diarize, history, hotkey, meeting_capture, meeting_notes, output, pipeline, providers, system_checks, tray
 from .meetings import Meeting, MeetingSegment, MeetingStore
 from .failed import FailedDictationStore, enforce_retention
 from .config import (
@@ -55,6 +55,8 @@ Commands:
   config set KEY=VALUE ...   Change settings (api keys are never stored here)
   modes list|add|remove|enable|disable  Manage writing modes (trigger words, cleanup, tone)
   meetings list|show|notes|ask|rename|assign|merge|rename-speaker|split|diarize|calendar|delete  Work on saved meetings
+  dashboard [--port N]         Read-only local web view of saved meetings (loopback only)
+  tray                         Desktop tray icon (needs PyGObject/AppIndicator)
   setup                      Write the systemd user unit and .desktop entries
 
 Engines: whisper-cpp (default, local), faster-whisper (local, optional pip
@@ -152,7 +154,27 @@ def _cmd_doctor(settings: Settings) -> int:
         line(True, f"Daemon socket dir writable: {socket_dir}")
     except OSError as exc:
         line(False, f"Daemon socket dir writable: {socket_dir}", str(exc))
-    print("info    Hold-to-talk (evdev) is optional and off by default; see docs/linux-port.md.")
+    def optional(ok: bool, label: str, remedy: str = "") -> None:
+        # Optional upgrades never fail doctor; they are reported with remedies.
+        print(f"{'ok      ' if ok else 'info    '}{label}" + ("" if ok else f"\n        {remedy}"))
+
+    devices = system_checks.readable_input_devices()
+    grouped = system_checks.in_input_group()
+    optional(bool(devices), "Evdev hold-to-talk: readable input device"
+             if devices else "Evdev hold-to-talk: no readable /dev/input/event* device",
+             "Join the `input` group and re-login, or install the uaccess udev rule "
+             "(see system_checks.UDEV_RULE in docs/linux-port.md). The toggle "
+             "shortcut needs neither.")
+    if devices and not grouped:
+        print("info    (readable via ACL/uaccess rather than the input group; hold-to-talk can work)")
+    portal = system_checks.portal_status()
+    optional(portal["ready"], "GlobalShortcuts portal (hold-to-talk without evdev)"
+             if portal["ready"] else "GlobalShortcuts portal: not usable here",
+             "; ".join(portal["missing"]))
+    notify = system_checks.notify_status()
+    optional(notify["ready"], "Desktop notifications (notify-send)" if notify["ready"]
+             else "Desktop notifications: notify-send not found",
+             "; ".join(notify["missing"]))
     if problems:
         print(f"\ndoctor: {problems} problem(s). Dictation needs a recorder, a ready engine and a clipboard tool.")
         return 1
@@ -848,6 +870,12 @@ def build_parser() -> argparse.ArgumentParser:
     pmt.add_argument("--my-voice", help="voice label that is you (diarize)")
     pmt.add_argument("--overwrite-title", action="store_true", help="replace the meeting title (calendar)")
 
+    p = sub.add_parser("dashboard", help="read-only local web view of saved meetings (loopback only)")
+    p.add_argument("--host", default="127.0.0.1")
+    p.add_argument("--port", type=int, default=8765)
+
+    sub.add_parser("tray", help="desktop tray icon (needs PyGObject/AppIndicator)")
+
     p = sub.add_parser("setup", help="write systemd user unit and .desktop entries")
     p.add_argument("--dry-run", action="store_true")
     return parser
@@ -907,6 +935,18 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_modes(args)
     if args.command == "meetings":
         return _cmd_meetings(args, settings)
+    if args.command == "dashboard":
+        try:
+            dashboard.serve(args.host, args.port)
+        except (ValueError, OSError) as exc:
+            return _fail(str(exc))
+        return 0
+    if args.command == "tray":
+        try:
+            tray.run_tray()
+        except tray.TrayUnavailable as exc:
+            return _fail(str(exc))
+        return 0
     if args.command == "config":
         return _cmd_config(args, settings)
     if args.command == "setup":
