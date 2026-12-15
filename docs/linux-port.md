@@ -37,25 +37,29 @@ test for test.
 | `Audio/AudioRecorder.swift` (AVFoundation) | `audio.py` probe chain: parecord → pw-record → arecord → ffmpeg, 16 kHz mono s16 WAV | Replacement. Stop sends SIGINT, then SIGTERM, then SIGKILL. |
 | `Persistence/` stores (0700/0600, never overwrite unreadable) | `config.py` + `history.py` (XDG dirs) | Same permissions discipline. History is JSONL; raw and final kept distinct. Retention (`HistoryRetention` + clock-trust guard) ported in `history.py`, state in the XDG state dir. |
 | `Persistence/FailedDictationStore.swift` | `failed.py` + CLI `retry` | Ported: 20 files / 7 days / 1 GB, oldest first, just-failed spared, folder-confined deletes. No backup-exclusion flag or clock-trust rule (documented in module). Kept only while history is on; retry uses the currently selected engine. |
-| `Domain/Meeting.swift` + `Persistence/MeetingStore.swift` | `meetings.py` | Ported, upstream-file compatible (Swift-epoch JSON dates, version-1 wrapper). Markdown dates fixed English instead of current locale; speaker-management mutations/grouping not ported. |
+| `Domain/Meeting.swift` + `Persistence/MeetingStore.swift` | `meetings.py` | Ported, upstream-file compatible (Swift-epoch JSON dates, version-1 wrapper). Markdown dates are locale-aware for en/de/fr/es/pt/it (C-locale month names). Speaker mutations ported (assign/number/merge/rename/split). |
 | `Integrations/MCPServer.swift` | `mcp.py` + CLI `mcp` | Ported. Gate is the `mcp_server` setting; off message names the Linux command. Reader over saved files; capture is the `meeting` command (post-hoc v1). |
-| `Audio/MeetingRecorder.swift` (ChunkPolicy + chunk writer analysis) | `meeting_capture.py` + CLI `meeting` | Ported policy/gate/speech detection. Post-hoc chunking after recording stops (upstream transcribes live); mic + optional parecord monitor capture, transcribed serially, saved via MeetingStore. No speaker diarization, summaries, calendar or live progress in v1. |
-| App lifecycle, capsule, dashboard (SwiftUI) | CLI + daemon socket in `$XDG_RUNTIME_DIR` | No GUI in v1. `setup` writes a systemd user service and `.desktop` entries. |
+| `Audio/MeetingRecorder.swift` (ChunkPolicy + chunk writer analysis) | `meeting_capture.py` + CLI `meeting` | Ported policy/gate/speech detection. Post-hoc chunking after recording stops (upstream transcribes live); mic + optional parecord monitor capture, transcribed serially, saved via MeetingStore. Summaries/Ask (`meeting_notes.py`), calendar naming from .ics (`calendar_match.py`), and post-hoc speaker numbering from external voice turns (`diarize.py`, no voice models ship) are separate `meetings` commands. No live progress. |
+| `Transcription/{StyleFormatter,WritingMode,ChineseScript,TranscriptListFormatter,TranscriptPolisher}.swift` | `styles.py`, `modes.py`, `chinese.py`, `formatter.py`, `polisher.py` + pipeline | Ported. Chinese conversion uses system `opencc` when present, else a built-in frequent-character/phrase table (not a full OpenCC). Medium polish and format shaping go through the explicitly configured chat endpoint only. |
+| App lifecycle, capsule, dashboard (SwiftUI) | CLI + daemon socket in `$XDG_RUNTIME_DIR`; `dashboard.py`, `tray.py` | No desktop GUI: the dashboard is a read-only loopback web view, and the tray needs optional PyGObject/AppIndicator. `setup` writes a systemd user service and `.desktop` entries. |
 
 ## Not ported in v1 (roadmap, no fake claims)
 
-- GUI/tray app and onboarding.
+- Desktop GUI app and onboarding (loopback web dashboard and optional GTK tray only; neither is verified on a real desktop session).
 - Parakeet and Cohere engines (CoreML-only upstream; Linux candidates:
   Parakeet v2 via sherpa-onnx int8, English-only, ~622 MB encoder —
   research §1c, not verified for v3).
-- Meeting capture v2: live chunk transcription while recording,
-  speaker diarization, summaries/notes models, calendar naming, Ask.
-  v1 records whole files (mic, plus other apps' audio via the
+- Meeting capture v2: live chunk transcription while recording and
+  on-device voice diarization models (CoreML-only upstream). v1
+  records whole files (mic, plus other apps' audio via the
   PulseAudio/PipeWire monitor source), chunks them after the fact with
-  the upstream policy, transcribes, and saves.
-- Chinese script conversion, writing styles/modes.
-- GlobalShortcuts portal hold-to-talk (compositor support varies;
-  reliability not verified).
+  the upstream policy, transcribes, and saves; speaker numbering from
+  external turns, summaries, calendar naming and Ask are ported as
+  post-hoc `meetings` commands.
+- GlobalShortcuts portal hold-to-talk client is implemented over
+  `gdbus` (`portal_hold.py`, `serve --hotkey portal`) but compositor
+  support varies and the live flow is not verified; doctor reports
+  readiness per missing piece.
 - Live preview / streaming partials.
 
 ## Not verified on real Linux hardware yet

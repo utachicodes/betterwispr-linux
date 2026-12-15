@@ -15,7 +15,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import audio, calendar_match, cleaner, daemon, dashboard, diarize, history, hotkey, meeting_capture, meeting_notes, output, pipeline, providers, system_checks, tray
+from . import audio, calendar_match, cleaner, daemon, dashboard, diarize, history, hotkey, meeting_capture, meeting_notes, output, pipeline, portal_hold, providers, system_checks, tray
 from .meetings import Meeting, MeetingSegment, MeetingStore
 from .failed import FailedDictationStore, enforce_retention
 from .config import (
@@ -280,7 +280,7 @@ def _cmd_serve(args, settings: Settings) -> int:
     enforce_retention(settings.save_history)
     _sweep_quiet(settings)
     manager = daemon.DictationManager(settings, entries=load_vocabulary())
-    if args.hotkey == "hold":
+    if args.hotkey in ("hold", "portal"):
         def on_press() -> None:
             manager.start()
 
@@ -290,13 +290,20 @@ def _cmd_serve(args, settings: Settings) -> int:
 
         def watch() -> None:
             try:
-                hotkey.listen_hold(settings.hotkey_key, on_press, on_release)
-            except hotkey.HotkeyError as exc:
+                if args.hotkey == "portal":
+                    portal_hold.listen_hold_portal(
+                        portal_hold.DEFAULT_SHORTCUT_ID, on_press, on_release)
+                else:
+                    hotkey.listen_hold(settings.hotkey_key, on_press, on_release)
+            except (hotkey.HotkeyError, portal_hold.PortalHoldError) as exc:
                 print(f"BetterWispr: hold-to-talk disabled: {exc}", file=sys.stderr)
 
         import threading
         threading.Thread(target=watch, daemon=True).start()
-        print(f"Hold-to-talk on {settings.hotkey_key} (needs /dev/input access).", file=sys.stderr)
+        if args.hotkey == "portal":
+            print("Hold-to-talk via the GlobalShortcuts portal (approve the shortcut in your compositor).", file=sys.stderr)
+        else:
+            print(f"Hold-to-talk on {settings.hotkey_key} (needs /dev/input access).", file=sys.stderr)
     try:
         daemon.serve(manager)
     except KeyboardInterrupt:
@@ -827,8 +834,8 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("retry", help="transcribe the newest kept failed dictation, or PATH")
     p.add_argument("path", nargs="?")
     p = sub.add_parser("serve", help="run the dictation daemon")
-    p.add_argument("--hotkey", choices=("toggle", "hold"), default="toggle",
-                   help="toggle: desktop shortcut runs `toggle`. hold: evdev key (needs input group)")
+    p.add_argument("--hotkey", choices=("toggle", "hold", "portal"), default="toggle",
+                   help="toggle: desktop shortcut runs `toggle`. hold: evdev key (needs input group). portal: GlobalShortcuts portal (needs a compositor backend)")
     sub.add_parser("toggle", help="start, or stop and deliver. Bind a desktop shortcut to this")
     sub.add_parser("mcp", help="serve saved meetings over MCP (stdio); needs config set mcp_server=true")
     p = sub.add_parser("meeting", help="record a meeting, transcribe it, and save it")

@@ -165,3 +165,95 @@ class DashboardTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PortalHoldTests(unittest.TestCase):
+    def test_parse_handles_both_orders(self):
+        from betterwispr_linux import portal_hold
+
+        out = ("(objectpath '/org/freedesktop/portal/desktop/request/1/abc', "
+               "objectpath '/org/freedesktop/portal/desktop/session/1/def')")
+        request, session = portal_hold.parse_handles(out)
+        self.assertIn("/request/", request)
+        self.assertIn("/session/", session)
+        reversed_out = ("(objectpath '/org/freedesktop/portal/desktop/session/1/def', "
+                        "objectpath '/org/freedesktop/portal/desktop/request/1/abc')")
+        self.assertEqual(portal_hold.parse_handles(reversed_out), (request, session))
+
+    def test_parse_handles_rejects_garbage(self):
+        from betterwispr_linux import portal_hold
+
+        with self.assertRaises(portal_hold.PortalHoldError):
+            portal_hold.parse_handles("no handles here")
+
+    def test_argv_builders_target_portal_interface(self):
+        from betterwispr_linux import portal_hold
+
+        create = portal_hold.create_session_argv("/usr/bin/gdbus")
+        self.assertIn("org.freedesktop.portal.GlobalShortcuts.CreateSession", create)
+        bind = portal_hold.bind_shortcuts_argv("/session/1/x", "my_key", "/usr/bin/gdbus")
+        joined = " ".join(bind)
+        self.assertIn("BindShortcuts", joined)
+        self.assertIn("/session/1/x", joined)
+        self.assertIn("my_key", joined)
+        self.assertIn("monitor", portal_hold.monitor_argv())
+
+    def test_parse_monitor_line(self):
+        from betterwispr_linux import portal_hold
+
+        on = "signal org.freedesktop.portal.GlobalShortcuts.ShortcutActivated (o '/session/1', s 'betterwispr_hold', t 5, a{sv} {})"
+        off = "signal org.freedesktop.portal.GlobalShortcuts.ShortcutDeactivated (o '/session/1', s 'betterwispr_hold', t 6, a{sv} {})"
+        other = "signal org.freedesktop.portal.GlobalShortcuts.ShortcutActivated (o '/session/1', s 'other_app', t 5, a{sv} {})"
+        self.assertEqual(portal_hold.parse_monitor_line(on), "activated")
+        self.assertEqual(portal_hold.parse_monitor_line(off), "deactivated")
+        self.assertIsNone(portal_hold.parse_monitor_line(other))
+        self.assertIsNone(portal_hold.parse_monitor_line("unrelated noise"))
+
+    def test_listen_flow_dispatches_hold_once(self):
+        import io
+
+        from betterwispr_linux import portal_hold
+
+        class Result:
+            returncode = 0
+            stdout = ("(objectpath '/org/freedesktop/portal/desktop/request/1/a', "
+                      "objectpath '/org/freedesktop/portal/desktop/session/1/b')")
+            stderr = ""
+
+        calls = []
+
+        def runner(argv, **kwargs):
+            calls.append(argv)
+            return Result()
+
+        lines = io.StringIO(
+            "signal x.ShortcutActivated (s 'betterwispr_hold')\n"
+            "signal x.ShortcutActivated (s 'betterwispr_hold')\n"
+            "noise\n"
+            "signal x.ShortcutDeactivated (s 'betterwispr_hold')\n"
+        )
+
+        class FakePopen:
+            def __init__(self, argv, **kwargs):
+                self.stdout = lines
+
+        events = []
+        portal_hold.listen_hold_portal(
+            "betterwispr_hold",
+            lambda: events.append("press"),
+            lambda: events.append("release"),
+            runner=runner, popen=FakePopen,
+            which=lambda name: "/usr/bin/gdbus",
+            ready_check=lambda: {"ready": True, "missing": []},
+        )
+        self.assertEqual(events, ["press", "release"])
+        self.assertEqual(len(calls), 2)
+
+    def test_listen_refuses_when_portal_unready(self):
+        from betterwispr_linux import portal_hold
+
+        with self.assertRaises(portal_hold.PortalHoldError) as ctx:
+            portal_hold.listen_hold_portal(
+                "betterwispr_hold", lambda: None, lambda: None,
+                ready_check=lambda: {"ready": False, "missing": ["no session bus"]})
+        self.assertIn("no session bus", str(ctx.exception))
