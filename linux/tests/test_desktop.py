@@ -31,11 +31,16 @@ class SystemCheckTests(unittest.TestCase):
             )
 
     def test_portal_status_names_each_missing_piece(self):
-        status = system_checks.portal_status(
-            environ={},
-            which=lambda name: None,
-            portal_dirs=["/nonexistent-portals"],
-        )
+        from unittest import mock
+
+        # A CI runner may have /run/user/<uid>/bus even with an empty
+        # environ; force the fallback off so all three pieces are missing.
+        with mock.patch.object(os.path, "exists", return_value=False):
+            status = system_checks.portal_status(
+                environ={},
+                which=lambda name: None,
+                portal_dirs=["/nonexistent-portals"],
+            )
         self.assertFalse(status["ready"])
         joined = " ".join(status["missing"])
         self.assertIn("session bus", joined)
