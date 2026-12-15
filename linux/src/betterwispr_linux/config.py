@@ -118,7 +118,8 @@ class Settings:
             if getattr(self, name) not in TONES:
                 errors.append(f"{name} must be one of {', '.join(TONES)}")
         if self.chinese_script not in CHINESE_SCRIPTS:
-            errors.append(f"chinese_script must be one of {', '.join(CHINESE_SCRIPTS) or '""'} (empty = off)")
+            choices = ", ".join(c or "(empty)" for c in CHINESE_SCRIPTS)
+            errors.append(f"chinese_script must be one of {choices}")
         if self.format_category not in FORMAT_CATEGORIES:
             errors.append(f"format_category must be one of {', '.join(FORMAT_CATEGORIES)}")
         if self.paste_mode not in PASTE_MODES:
