@@ -53,7 +53,11 @@ That copies the app into your data dir and puts `betterwispr-linux` in
 
 ```sh
 pip install --user ./linux
+# or: pipx install ./linux
 ```
+
+Either way, run `betterwispr-linux setup` afterwards for the systemd
+service, desktop entry and app icon.
 
 ## Quick start
 

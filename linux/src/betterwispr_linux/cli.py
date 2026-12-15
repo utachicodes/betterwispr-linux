@@ -575,6 +575,12 @@ def _cmd_setup(args) -> int:
         (data_dir() / "applications" / "org.betterwispr.linux.desktop", desktop),
         (config_dir() / "autostart" / "org.betterwispr.linux.desktop", desktop),
     ]
+    icon_source = Path(__file__).with_name("betterwispr-linux.svg")
+    if icon_source.is_file():
+        targets.append((
+            data_dir() / "icons" / "hicolor" / "scalable" / "apps" / "betterwispr-linux.svg",
+            icon_source.read_text(encoding="utf-8"),
+        ))
     for path, content in targets:
         if args.dry_run:
             print(f"--- {path}\n{content}")

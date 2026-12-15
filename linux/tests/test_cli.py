@@ -116,3 +116,31 @@ class CliTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SetupIconTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.old = os.environ.get("BETTERWISPR_LINUX_HOME")
+        os.environ["BETTERWISPR_LINUX_HOME"] = self.tmp.name
+
+    def tearDown(self):
+        if self.old is None:
+            os.environ.pop("BETTERWISPR_LINUX_HOME", None)
+        else:
+            os.environ["BETTERWISPR_LINUX_HOME"] = self.old
+        self.tmp.cleanup()
+
+    def test_setup_writes_icon_into_hicolor_theme(self):
+        import io
+        from contextlib import redirect_stdout
+
+        from betterwispr_linux.config import data_dir
+
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(cli.main(["setup"]), 0)
+        icon = data_dir() / "icons" / "hicolor" / "scalable" / "apps" / "betterwispr-linux.svg"
+        self.assertTrue(icon.is_file())
+        self.assertIn("<svg", icon.read_text(encoding="utf-8"))
+        desktop = data_dir() / "applications" / "org.betterwispr.linux.desktop"
+        self.assertIn("Icon=betterwispr-linux", desktop.read_text(encoding="utf-8"))
